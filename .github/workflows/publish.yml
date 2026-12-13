@@ -12,6 +12,8 @@ permissions:
 jobs:
   publish-npm:
     name: Publish to npm
+    # The npm token and the package name belong to the upstream repository.
+    if: github.repository == 'guyinwonder168/opencode-glm-quota'
     runs-on: ubuntu-latest
 
     steps:

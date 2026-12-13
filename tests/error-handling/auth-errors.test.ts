@@ -25,7 +25,7 @@ describe('formatAuthError - 401', () => {
   })
 
   it('sanitizes token from 401 response', () => {
-    const secret = 'sk-auth-secret'
+    const secret = 'sk-auth-secret' // gitleaks:allow (dummy value of a sanitization test)
     const err = formatAuthError(401, `Invalid token ${secret}`, secret)
     assert.ok(!err.message.includes(secret))
     assert.ok(err.message.includes('***'))
@@ -55,7 +55,7 @@ describe('formatAuthError - 403', () => {
   })
 
   it('sanitizes token from 403 response', () => {
-    const secret = 'sk-forbidden-secret'
+    const secret = 'sk-forbidden-secret' // gitleaks:allow (dummy value of a sanitization test)
     const err = formatAuthError(403, `Token ${secret} lacks permissions`, secret)
     assert.ok(!err.message.includes(secret))
     assert.ok(err.message.includes('***'))

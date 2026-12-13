@@ -1,0 +1,60 @@
+# Gitleaks configuration for opencode-glm-quota.
+#
+# Used by CI (.github/workflows/secrets.yml) on every pull request and push to
+# main, and by local runs:
+#   gitleaks dir .            # working tree
+#   gitleaks git .            # full commit history
+#
+# Reference: https://github.com/gitleaks/gitleaks#configuration
+
+title = "opencode-glm-quota"
+
+[extend]
+# Keep the default rules (known token formats, private keys, generic API keys)
+# and only add to them.
+useDefault = true
+
+# ---------------------------------------------------------------------------
+# Project rules
+# ---------------------------------------------------------------------------
+
+# Z.ai / Zhipu (BigModel) Coding Plan API keys. The default rules and GitHub's
+# own secret scanning do not know this format:
+# 32 lowercase hex digits, a dot, 16 letters or digits.
+[[rules]]
+id = "zai-api-key"
+description = "Z.ai / Zhipu (BigModel) API key"
+regex = '''(?:^|[^0-9a-zA-Z.])([0-9a-f]{32}\.[A-Za-z0-9]{16})(?:[^a-zA-Z0-9]|$)'''
+secretGroup = 1
+tags = ["zai", "zhipu", "bigmodel", "api-key"]
+
+# The default "generic-api-key" rule needs high entropy, so a human-made
+# password assigned to a quoted literal slips through it. The keyword has to be
+# the last word of the identifier ("db_password", "clientSecret"), so names
+# like "secretName" or "credentials: 'include'" do not match.
+[[rules]]
+id = "hardcoded-password"
+description = "Password or secret assigned to a quoted literal"
+regex = '''(?i)(?:password|passwd|passphrase|pwd|secret)\s*[:=]\s*(?:"[^"\n]{8,}"|'[^'\n]{8,}')(?:[^a-zA-Z0-9_]|$)'''
+tags = ["password"]
+
+  [[rules.allowlists]]
+  description = "Obvious placeholders are not passwords"
+  regexTarget = "match"
+  regexes = [
+    '''(?i)<[^>]+>''',
+    '''\$\{[^}]*\}''',
+  ]
+
+# ---------------------------------------------------------------------------
+# Known test fixtures
+# ---------------------------------------------------------------------------
+
+# Self-signed "CN=localhost" key: the local HTTPS server used by
+# tests/module/http-client.test.ts. It is throwaway by construction.
+[[rules]]
+id = "private-key"
+
+  [[rules.allowlists]]
+  description = "Throwaway key of the local HTTPS test server"
+  paths = ['''(^|/)tests/fixtures/test-key\.pem$''']
