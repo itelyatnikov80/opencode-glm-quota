@@ -15,6 +15,7 @@ This repository is a fork of [guyinwonder168/opencode-glm-quota](https://github.
 
 - `src/index.ts` default-exports `Plugin.define({ id, setup })` from `@opencode/plugin` (OpenCode V2). The `glm_quota` tool is registered with `ctx.tool.transform((editor) => editor.add(...))`. The V1 `tool()` helper and the `@opencode-ai/plugin/tool` import described below are historical.
 - Keys come from `src/utils/credentials.ts`: `listCredentials()` returns every distinct key (opencode.db → auth.json → environment). The first one is the key OpenCode is using.
+- `@opencode/plugin` is **not installed**. OpenCode supplies the SDK when it loads a plugin; `src/plugin-sdk.ts` holds local declarations for the three members in use and `tsconfig.json` maps the specifier to it. Do not add the package to `dependencies` or `devDependencies`: its tree is what carried most dependency alerts. CI type-checks `src/` against the real package (`tsconfig.sdk.json`); to run that locally: `npm install --no-save --ignore-scripts '@opencode/plugin@^2.5.1' && npx tsc --project tsconfig.sdk.json`, then `npm ci` to drop it again.
 
 **Rules added in this fork:**
 
