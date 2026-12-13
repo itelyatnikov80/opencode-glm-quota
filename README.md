@@ -62,9 +62,11 @@ npm run build      # compiles TypeScript to dist/
 }
 ```
 
-Instead of pointing at `dist/`, copy the build to a stable directory, for example `~/.config/opencode/plugins/opencode-glm-quota/` (`cp -R dist/. <directory>/`), and list that directory: a directory whose root holds `index.js` is loaded the same way.
+The simplest place is `~/.config/opencode/plugins/opencode-glm-quota/`: copy the build there with `cp -R dist/. ~/.config/opencode/plugins/opencode-glm-quota/`. **Every directory with an `index.js` under `~/.config/opencode/plugins/` is loaded automatically**, so the `plugins` entry is not needed for it, and listing the same directory again does not load it twice.
 
-After you change the `plugins` entry, run `/reload`. OpenCode applies configuration changes live, but a plugin that was already loaded stays active in running sessions until they are reloaded.
+Keep one copy of the plugin in that directory: two copies give two plugins with the same `id`, and running sessions keep answering with the previous one. If an earlier version of this plugin lives there, move it elsewhere; the directory is watched, so no reload is needed for that. After you change the `plugins` entry, run `/reload`: OpenCode applies configuration changes live, but a plugin that was already loaded stays active in running sessions until they are reloaded.
+
+Observed with OpenCode 2.1.2.
 
 ### Option 2: npm (upstream package, V1 only)
 
