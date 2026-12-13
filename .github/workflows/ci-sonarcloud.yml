@@ -25,12 +25,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0  # Required for SonarCloud blame
 
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
@@ -50,7 +50,7 @@ jobs:
 
       - name: SonarCloud Scan
         if: matrix.node-version == '20.x' && github.actor != 'dependabot[bot]'
-        uses: SonarSource/sonarqube-scan-action@a31c9398be7ace6bbfaf30c0bd5d415f843d45e9
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         # Official action reads sonar-project.properties from repository root
@@ -59,7 +59,7 @@ jobs:
 
       - name: Upload test coverage (if coverage exists)
         if: matrix.node-version == '20.x'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: coverage/
@@ -67,7 +67,7 @@ jobs:
 
       - name: Comment SonarCloud results on PR
         if: matrix.node-version == '20.x' && github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
-        uses: SonarSource/sonarqube-quality-gate-action@cb3ed20f9fec62b4c3b8ad9e77656c6adaade913
+        uses: SonarSource/sonarqube-quality-gate-action@62ecb8c8ce3ff13c29a31ef9f9782e1c646782ab
         timeout-minutes: 5
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -79,7 +79,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate Markdown links
         uses: gaurav-nelson/github-action-markdown-link-check@v1
