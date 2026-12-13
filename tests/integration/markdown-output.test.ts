@@ -70,6 +70,8 @@ describe('Integration: Markdown Output', () => {
                   unit: 3,
                   number: 5,
                   percentage: 40.5,
+                  usage: 10000000,
+                  currentValue: 4050000,
                   nextResetTime: Date.now() + (3 * 60 * 60 * 1000) + (42 * 60 * 1000)
                 },
                 {
@@ -77,6 +79,8 @@ describe('Integration: Markdown Output', () => {
                   unit: 6,
                   number: 1,
                   percentage: 52.0,
+                  usage: 100000,
+                  currentValue: 52000,
                   nextResetTime: Date.now() + (4 * 24 * 60 * 60 * 1000) + (12 * 60 * 60 * 1000)
                 },
                 {
@@ -128,20 +132,24 @@ describe('Integration: Markdown Output', () => {
       assert.ok(result.includes('- **Period**: '))
       assert.ok(result.includes('##### 🪙 Quota Limits'))
       assert.ok(result.includes('| Window | Usage | Progress | Resets In |'))
-      assert.ok(result.includes('| ⏱️ 5h Token | 40.5% | `█████░░░░░░░` |'))
-      assert.ok(result.includes('| 📅 Weekly | 52.0% | `██████░░░░░░` |'))
-      assert.ok(result.includes('| 🔌 MCP (1 Month) | 12.3% | `█░░░░░░░░░░░` | — |'))
+      // Windows are named after their length; usage is "used / allowance" in whatever
+      // unit the plan uses, so the same table fits token-based and credits-based plans.
+      assert.ok(result.includes('| ⏱️ 5h Window | 4,050,000 / 10,000,000 (40.5%) | `█████░░░░░░░` |'))
+      assert.ok(result.includes('| 📅 Weekly Window | 52,000 / 100,000 (52.0%) | `██████░░░░░░` |'))
+      assert.ok(result.includes('| 🔌 MCP (1 Month) | 123 / 1,000 (12.3%) | `█░░░░░░░░░░░` | — |'))
       assert.ok(result.includes('##### 📊 Quota Usage'))
-      assert.ok(result.includes('| 💰 **Token Used** | **12,500,000 / 40,000,000** |'))
-      assert.ok(result.includes('| 🔌 **MCP Used** | **123 / 1000** |'))
+      assert.ok(result.includes('| 💰 **Used (5h)** | **4,050,000 / 10,000,000** |'))
+      assert.ok(result.includes('| 🔌 **MCP Used** | **123 / 1,000** |'))
       assert.ok(result.includes('##### 🔧 MCP Tool Breakdown'))
       assert.ok(result.includes('| 🔍 Network Searches | 5,678 |'))
       assert.ok(result.includes('| 🌐 Web Reads | 2,345 |'))
       assert.ok(result.includes('| 📖 ZRead Calls | 890 |'))
       assert.ok(result.includes('##### 🤖 Model Usage (24h)'))
-      assert.ok(result.includes('| 🔢 Total Tokens | 12,500,000 (31% of 5h limit) |'))
-      assert.ok(result.includes('| ⏱️ 5h Window | 40.5% of 40,000,000 |'))
-      assert.ok(result.includes('| 📞 Total Calls | 1,234 |'))
+      // 24h token totals are never divided by a window allowance: on credits-based
+      // plans the allowance is in credits, not tokens.
+      assert.ok(result.includes('| 🔢 Total Tokens (24h) | 12,500,000 |'))
+      assert.ok(result.includes('| 📞 Total Calls (24h) | 1,234 |'))
+      assert.ok(!result.includes('of 5h limit'), 'Token totals must not be presented as a share of the window allowance')
       assert.ok(result.includes('##### 🛠️ Tool Usage (24h)'))
       assert.ok(result.includes('| 🎭 ZRead Calls | 890 |'))
       assert.ok(!result.includes('╔'), 'Markdown output should not contain ASCII box borders')
