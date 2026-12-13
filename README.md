@@ -287,6 +287,8 @@ If a test needs an intentional fake value, add `// gitleaks:allow` at the end of
 | CodeQL | GitHub code scanning default setup | Static analysis of the JavaScript/TypeScript code |
 | CI | CI | Lint, build and tests on Node 18, 20 and 22 |
 
+**Known alerts.** All dependency alerts that can be closed without a breaking upgrade are closed. What remains needs either Node.js 20/22 (`minimatch` 11, `tar` 8) or the toolchain majors (`eslint` 10, `c8` 12) that do not build yet; see [CHANGELOG.md](CHANGELOG.md) and [docs/fork.ru.md](docs/fork.ru.md).
+
 ## Contributing
 
 Pull requests are welcome. A pull request is merged when **CI** and **Secret Scan** are green. Never commit a real API key: tests use fake values, and an intentional fake that the scanner flags gets a `// gitleaks:allow` comment.

@@ -52,13 +52,16 @@
     "jsonc-parser": "^3.2.0"
   },
   "overrides": {
-    "minimatch": "^9.0.7"
+    "minimatch": "^9.0.7",
+    "@opencode/util": {
+      "glob": "^13.0.7"
+    }
   },
   "publishConfig": {
     "access": "public"
   },
   "devDependencies": {
-    "@types/node": "^20.0.0",
+    "@types/node": "^26.6.12",
     "@typescript-eslint/eslint-plugin": "^6.0.0",
     "@typescript-eslint/parser": "^6.0.0",
     "baseline-browser-mapping": "^2.9.18",
