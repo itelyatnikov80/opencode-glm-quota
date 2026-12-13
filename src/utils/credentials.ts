@@ -3,8 +3,9 @@
  * Finds the Z.ai / Zhipu API keys for the GLM Coding Plan.
  *
  * Priority order (first match wins):
- *   1. OpenCode v2 credential store (SQLite `opencode.db`, read-only probe
- *      via the `sqlite3` CLI — no native dependencies).
+ *   1. OpenCode v2 credential store (SQLite `opencode.db`, read-only through
+ *      the `bun:sqlite` module of OpenCode's runtime, or the `sqlite3` CLI
+ *      elsewhere — no native dependencies).
  *   2. OpenCode v1 `auth.json` (XDG path; legacy LOCALAPPDATA on Windows).
  *   3. Environment variables (development/testing).
  *
@@ -73,13 +74,60 @@ function opencodeDataDir(): string {
   return process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
 }
 
+/** The part of a `bun:sqlite` database handle the reader uses. */
+export interface BunSqliteDatabase {
+  query(sql: string): { all(...params: unknown[]): unknown[] };
+  close(): void;
+}
+
+/** The part of the `bun:sqlite` module the reader uses. */
+export interface BunSqliteModule {
+  Database: new (path: string, options: { readonly: boolean }) => BunSqliteDatabase;
+}
+
+/** Loads `bun:sqlite`; rejects where the module does not exist (Node.js). */
+export type BunSqliteLoader = () => Promise<BunSqliteModule>;
+
+const loadBunSqlite: BunSqliteLoader = async () => import('bun:sqlite');
+
+function objectRows(rows: unknown): CredentialRow[] {
+  return Array.isArray(rows)
+    ? rows.filter((row): row is CredentialRow => typeof row === 'object' && row !== null)
+    : [];
+}
+
+/**
+ * Run a read-only query with the `bun:sqlite` module of OpenCode's runtime.
+ * No process is started and no `sqlite3` CLI is needed.
+ * @returns The rows, or null when the module is unavailable or the query fails
+ */
+async function querySqliteJsonWithBun(
+  dbPath: string,
+  sql: string,
+  load: BunSqliteLoader
+): Promise<CredentialRow[] | null> {
+  let db: BunSqliteDatabase | undefined;
+  try {
+    const mod = await load();
+    db = new mod.Database(dbPath, { readonly: true });
+    return objectRows(db.query(sql).all());
+  } catch {
+    return null;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // Already closed by the failed query
+    }
+  }
+}
+
 /**
  * Run a read-only query against a SQLite database via the sqlite3 CLI and
  * parse its `-json` output. Resolves [] on any failure (CLI missing, db
- * locked/missing, invalid JSON) so callers can fall through to other
- * credential sources. No native dependencies required.
+ * locked/missing, invalid JSON). No native dependencies required.
  */
-function querySqliteJson(dbPath: string, sql: string): Promise<CredentialRow[]> {
+function querySqliteJsonWithCli(dbPath: string, sql: string): Promise<CredentialRow[]> {
   return new Promise((resolve) => {
     try {
       execFile(
@@ -103,6 +151,25 @@ function querySqliteJson(dbPath: string, sql: string): Promise<CredentialRow[]> 
       resolve([]);
     }
   });
+}
+
+/**
+ * Run a read-only query against the OpenCode v2 credential store.
+ *
+ * Inside OpenCode (a Bun runtime) the query goes through `bun:sqlite`, so no
+ * `sqlite3` CLI has to be installed. Everywhere else, or when that fails, the
+ * `sqlite3` CLI answers. Both read the database in read-only mode.
+ * @param dbPath - Path of the SQLite database
+ * @param sql - The SELECT to run
+ * @param load - Loads `bun:sqlite`; injectable for tests
+ * @returns The rows, or [] when neither way works
+ */
+export async function queryCredentialRows(
+  dbPath: string,
+  sql: string,
+  load: BunSqliteLoader = loadBunSqlite
+): Promise<CredentialRow[]> {
+  return (await querySqliteJsonWithBun(dbPath, sql, load)) ?? querySqliteJsonWithCli(dbPath, sql);
 }
 
 /**
@@ -143,7 +210,7 @@ export async function listCredentialsFromOpenCodeDb(): Promise<Credentials[]> {
 
   const idList = CANDIDATE_PROVIDER_IDS.map((id) => `'${id.replace(/'/g, "''")}'`).join(',');
   const sql = `SELECT integration_id, label, value, active FROM credential WHERE integration_id IN (${idList}) ORDER BY active DESC, time_updated DESC`;
-  const rows = await querySqliteJson(dbPath, sql);
+  const rows = await queryCredentialRows(dbPath, sql);
 
   const credentials: Credentials[] = [];
   for (const row of rows) {
