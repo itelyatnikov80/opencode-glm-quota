@@ -7,6 +7,26 @@ This is an OpenCode plugin project for querying Z.ai GLM Coding Plan usage stati
 
 This document provides build commands, code style guidelines, and conventions for agentic coding agents working on this OpenCode plugin repository.
 
+## Fork Notes (read this first)
+
+This repository is a fork of [guyinwonder168/opencode-glm-quota](https://github.com/guyinwonder168/opencode-glm-quota) maintained by itelyatnikov80. Human-readable documentation: [README.md](README.md) (English) and [docs/fork.ru.md](docs/fork.ru.md) (Russian, detailed).
+
+**Current state of the plugin (differs from the V1 notes further down):**
+
+- `src/index.ts` default-exports `Plugin.define({ id, setup })` from `@opencode/plugin` (OpenCode V2). The `glm_quota` tool is registered with `ctx.tool.transform((editor) => editor.add(...))`. The V1 `tool()` helper and the `@opencode-ai/plugin/tool` import described below are historical.
+- Keys come from `src/utils/credentials.ts`: `listCredentials()` returns every distinct key (opencode.db → auth.json → environment). The first one is the key OpenCode is using.
+
+**Rules added in this fork:**
+
+- **The plan is never assumed.** Render what the API returns: windows by `unit`/`number`, usage as `currentValue / usage`. Never hardcode plan sizes, tier names, a window name or a token allowance. Z.ai plans already changed three times (tokens → prompts → credits).
+- Every stored key is queried and gets a row. One failing key must not hide the others.
+- HTTP 200 with `success: false` in the body is an API error.
+- Before adding a test with a fake secret, run gitleaks on it. If it is flagged, end that line with `// gitleaks:allow`. Never commit a real key.
+
+**Git author:** commit as the fork owner. The "Git Configuration (CRITICAL)" rule below applies to the upstream repository only.
+
+**Checks in this fork:** `CI` and `Secret Scan` must be green on every pull request. The SonarCloud and npm publish jobs run only in the upstream repository. Run `gitleaks dir . --config .gitleaks.toml` before pushing.
+
 ## Git Configuration (CRITICAL)
 
 **Before committing or pushing ANY changes**, verify the git author matches the repository owner:

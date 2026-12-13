@@ -41,12 +41,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/guyinwonder168/opencode-glm-quota.git"
+    "url": "git+https://github.com/itelyatnikov80/opencode-glm-quota.git"
   },
   "bugs": {
-    "url": "https://github.com/guyinwonder168/opencode-glm-quota/issues"
+    "url": "https://github.com/itelyatnikov80/opencode-glm-quota/issues"
   },
-  "homepage": "https://github.com/guyinwonder168/opencode-glm-quota#readme",
+  "homepage": "https://github.com/itelyatnikov80/opencode-glm-quota#readme",
   "dependencies": {
     "@opencode/plugin": "^2.2.7",
     "jsonc-parser": "^3.2.0"
