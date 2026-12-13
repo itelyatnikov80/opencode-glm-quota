@@ -17,11 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - The used share is computed from the absolute amounts (`currentValue / usage`); the API's `percentage` is only used when amounts are missing, because it is a floored integer.
 - The "MCP Tool Breakdown" section is rendered only when the plan has a monthly MCP allowance (`TIME_LIMIT`).
 - `remaining` is carried through from the quota response.
+- Development toolchain: ESLint 10 with a flat config (`eslint.config.js`) and `typescript-eslint` 8 replace ESLint 8 and `@typescript-eslint` 6; `c8` 12 replaces `c8` 10. **Node.js 20.19 or newer is required to build and test**, and CI tests Node 20, 22 and 24 instead of 18, 20 and 22.
+- `overrides` in `package.json` now hold `minimatch` at `^11.0.13` (was `^9.0.7`) and `glob` at `^14.0.9`: the lint and coverage tools declare older ranges that still carry advisories.
 
 ### Fixed
 - 24-hour token totals are no longer divided by the 5-hour allowance. On credits-based plans the allowance is in credits, so the report printed values such as `286,434,508 (1022980% of 5h limit)`. The assumed fallback allowance of 40,000,000 tokens was removed.
 - A key the API rejects with HTTP 200 and `success: false` (for example code `1000`, "身份验证失败") is reported as `API Returned Error` instead of empty "No data available" tables. With several keys the error is shown in that key's row and the other keys are still reported.
 - A limit type the plugin does not know is shown with its raw values instead of being dropped from the per-key summary.
+- Dead initializers in `src/api/client.ts` (`let message = ''` followed by an assignment on every branch), reported by ESLint 10's `no-useless-assignment`.
 
 ### Removed
 - `baseline-browser-mapping`, a development dependency that nothing used.
@@ -29,7 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Security
 - Dependencies brought to patched versions: `@opencode/plugin` 2.5.1 (it brings `cross-spawn` 7.1.2, which closes the critical alert), `tar` 7.5.24, `ws` 8.23.2, `js-yaml` 4.3.3, `brace-expansion` 2.1.8 and `glob` 13.0.7 under `@opencode/util`; `baseline-browser-mapping` 2.11.44, `tsx` 4.23.16 and `@types/node` 26.6.12.
-- Known alerts that remain: `minimatch` below 11 (2 alerts; `minimatch` 11 requires Node.js 20) and the `glob` 7 and 10 copies required by `eslint` 8 and `c8` 10. Closing them needs the toolchain upgrades (`eslint` 10, `c8` 12) that did not build on the setup of the previous commits.
+- **No dependency alert remains open.** The last ones were `minimatch` below 11 and `glob` below 14, both pulled in by the lint and coverage tools. They closed with the toolchain upgrade and the two `overrides` entries; the coverage report was verified to be identical with `glob` 13 and `glob` 14.
 
 ## [1.8.1] - 2026-07-12
 

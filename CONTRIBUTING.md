@@ -22,7 +22,7 @@ This project adheres to a code of conduct. By participating, you are expected to
 
 ### Prerequisites
 
-- Node.js >= 18.0.0
+- Node.js >= 20.19.0 (the lint and coverage tools require it; CI tests 20, 22 and 24)
 - npm or yarn or pnpm
 - Git
 

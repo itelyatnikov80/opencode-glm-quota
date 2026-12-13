@@ -82,7 +82,7 @@ This project uses GitHub Actions for automated CI/CD.
 - Pull requests to `main` branch
 
 **What It Does:**
-- Tests code on multiple Node.js versions (18.x, 20.x, 22.x)
+- Tests code on multiple Node.js versions (20.x, 22.x, 24.x)
 - Runs linting (`npm run lint`)
 - Builds TypeScript (`npm run build`)
 - Runs all tests (`npm test`)

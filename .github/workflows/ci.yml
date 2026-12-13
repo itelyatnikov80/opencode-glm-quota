@@ -16,7 +16,8 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [18.x, 20.x, 22.x]
+        # The lint and coverage tools (eslint 10, c8 12) need Node.js 20.19 or newer.
+        node-version: [20.x, 22.x, 24.x]
       fail-fast: false
 
     steps:
