@@ -4,6 +4,9 @@
       "pattern": "^https://github.com/guyinwonder168/opencode-glm-quota"
     },
     {
+      "pattern": "^https://github.com/itelyatnikov80/opencode-glm-quota"
+    },
+    {
       "pattern": "^https://www.npmjs.com/package/opencode-glm-quota"
     },
     {
