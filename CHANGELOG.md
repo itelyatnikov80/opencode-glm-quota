@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - `remaining` is carried through from the quota response.
 - Development toolchain: ESLint 10 with a flat config (`eslint.config.js`) and `typescript-eslint` 8 replace ESLint 8 and `@typescript-eslint` 6; `c8` 12 replaces `c8` 10. **Node.js 20.19 or newer is required to build and test**, and CI tests Node 20, 22 and 24 instead of 18, 20 and 22.
 - `overrides` in `package.json` now hold `minimatch` at `^11.0.13` (was `^9.0.7`) and `glob` at `^14.0.9`: the lint and coverage tools declare older ranges that still carry advisories.
+- All stored keys are queried at the same time instead of one after the other. With several working keys the report now takes about as long as the slowest key instead of the sum of them. Measured against the live API on 2026-12-14: a call with two keys, one of them rejected, took 1.1-1.8 s; each additional working key used to add a full round of requests.
 
 ### Fixed
 - 24-hour token totals are no longer divided by the 5-hour allowance. On credits-based plans the allowance is in credits, so the report printed values such as `286,434,508 (1022980% of 5h limit)`. The assumed fallback allowance of 40,000,000 tokens was removed.
