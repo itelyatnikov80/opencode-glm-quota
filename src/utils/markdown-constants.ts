@@ -15,12 +15,16 @@ export const MAIN_TITLE_PREFIX = '### 📊 Z.ai GLM Coding Plan — ' as const
 
 /** Section headers for report sections */
 export const SECTION_HEADERS = {
+  KEY_SUMMARY: '##### 🔑 Usage by API Key',
   QUOTA_LIMITS: '##### 🪙 Quota Limits',
   QUOTA_USAGE: '##### 📊 Quota Usage',
   MCP_BREAKDOWN: '##### 🔧 MCP Tool Breakdown',
   MODEL_USAGE: '##### 🤖 Model Usage (24h)',
   TOOL_USAGE: '##### 🛠️ Tool Usage (24h)',
 } as const
+
+/** Heading prefix of the per-key sections added by `allKeys` */
+export const KEY_SECTION_PREFIX = '#### 🔑 ' as const
 
 /** Row label emojis for quota table */
 export const ROW_EMOJI = {

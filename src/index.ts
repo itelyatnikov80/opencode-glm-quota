@@ -13,6 +13,15 @@
  * - `options: { codemode: true }` also exposes the tool to Code Mode.
  * - Credential discovery lives in `utils/credentials.ts` and reads the
  *   OpenCode v2 SQLite store (opencode.db) first, then auth.json, then env.
+ *
+ * Plan-agnostic rendering:
+ * - Every stored key is queried. With several keys the report starts with a
+ *   per-key summary; `allKeys: true` adds a full report for each key.
+ * - Windows and their lengths come from the response (`unit`/`number`) and
+ *   usage is "used / allowance" in whatever unit the plan uses, so legacy
+ *   token-based plans (TOKENS_LIMIT) and credits-based plans (CREDIT_LIMIT)
+ *   render the same way. Nothing is divided by an assumed plan size.
+ * - A limit type this plugin does not know is shown as-is, never dropped.
  */
 
 import { Plugin } from '@opencode/plugin';
@@ -20,30 +29,35 @@ import { getPlatformName } from './api/platforms.js';
 import { getEndpoints } from './api/endpoints.js';
 import { queryEndpoint } from './api/client.js';
 import { getTimeWindow, getTimeWindowQueryParams } from './utils/time-window.js';
-import { formatProgressLine } from './utils/progress-bar.js';
+import type { TimeWindow } from './utils/time-window.js';
+import { formatPercentage, formatProgressLine } from './utils/progress-bar.js';
 import {
+  KEY_SECTION_PREFIX,
   MAIN_TITLE_PREFIX,
   ROW_EMOJI,
   SECTION_HEADERS
 } from './utils/markdown-constants.js';
 import { createMarkdownError } from './utils/error-formatter.js';
-import {
-  FIVE_HOUR_TOKEN_LIMIT_LABEL,
-  getTokenLimitLabel,
-  isFiveHourTokenLimit
-} from './utils/token-limits.js';
+import { getTokenLimitLabel } from './utils/token-limits.js';
 import type { Credentials } from './utils/credentials.js';
-import { getCredentials } from './utils/credentials.js';
+import { listCredentials } from './utils/credentials.js';
 
 // ============================================================================
 // CONSTANTS
 // ============================================================================
 
-const DEFAULT_TOKEN_LIMIT = 40000000;
 const MCP_LIMIT_LABEL = 'MCP usage(1 Month)';
 const TOKEN_LIMIT_TYPE = 'TOKENS_LIMIT';
 const CREDIT_LIMIT_TYPE = 'CREDIT_LIMIT';
 const TIME_LIMIT_TYPE = 'TIME_LIMIT';
+
+// Window length codes seen in live responses and in the plan rules
+// (a 5-hour limit and a weekly limit). Other codes are shown with their raw values.
+const HOUR_UNIT = 3;
+const WEEK_UNIT = 6;
+const WEEKLY_WINDOW = 'Weekly';
+const MCP_WINDOW = 'MCP (1 Month)';
+const MAIN_TITLE = '### 📊 Z.ai GLM Coding Plan';
 
 // ============================================================================
 // TYPES
@@ -60,7 +74,8 @@ interface QuotaLimitItem {
   percentage: number;
   currentValue?: number;
   total?: number;
-  usageDetails?: Record<string, unknown>;
+  remaining?: number;
+  usageDetails?: unknown;
   nextResetTime?: number; // Unix timestamp in milliseconds
 }
 
@@ -72,48 +87,60 @@ interface ProcessedQuotaLimit {
   [key: string]: unknown;
 }
 
+/**
+ * Everything learned about one API key in one run
+ */
+interface KeyUsage {
+  credentials: Credentials;
+  startTime: string;
+  endTime: string;
+  quotaData: ProcessedQuotaLimit | null;
+  modelData: Record<string, unknown> | null;
+  toolData: Record<string, unknown> | null;
+  /** Markdown error of the first endpoint that failed for this key */
+  error: string | null;
+}
+
 // ============================================================================
 // RESPONSE PROCESSING
 // ============================================================================
 
 /**
- * Process quota limit response
+ * Normalize every limit of a quota response.
+ *
+ * Known usage windows (TOKENS_LIMIT / CREDIT_LIMIT) and the monthly MCP pool
+ * (TIME_LIMIT) get a stable `type`; any other type is kept as it is so a new
+ * plan's limits are still rendered. Absolute amounts are copied under their
+ * report names (`usage` is the allowance, `currentValue` the spend).
  * @param data - Raw API response
- * @returns Processed response with human-readable types
+ * @returns Processed response with normalized limits
  */
 function processQuotaLimit(data: unknown): ProcessedQuotaLimit {
   const result = { ...(data as Record<string, unknown>) } as ProcessedQuotaLimit;
-  if (result.limits && Array.isArray(result.limits)) {
-    result.limits = result.limits.map((item) => {
-      if (typeof item === 'object' && item !== null) {
-        const limit = item as unknown as Record<string, unknown>;
-        if (limit.type === TOKEN_LIMIT_TYPE || limit.type === CREDIT_LIMIT_TYPE) {
-          return {
-            type: getTokenLimitLabel(limit),
-            rawType: limit.type,
-            unit: typeof limit.unit === 'number' ? limit.unit : undefined,
-            number: typeof limit.number === 'number' ? limit.number : undefined,
-            percentage: typeof limit.percentage === 'number' ? limit.percentage : 0,
-            currentValue: typeof limit.currentValue === 'number' ? limit.currentValue : undefined,
-            total: typeof limit.usage === 'number' ? limit.usage : undefined,
-            nextResetTime: typeof limit.nextResetTime === 'number' ? limit.nextResetTime : undefined
-          };
-        }
-        if (limit.type === TIME_LIMIT_TYPE) {
-          return {
-            type: MCP_LIMIT_LABEL,
-            percentage: typeof limit.percentage === 'number' ? limit.percentage : 0,
-            currentValue: typeof limit.currentValue === 'number' ? limit.currentValue : undefined,
-            total: typeof limit.usage === 'number' ? limit.usage : undefined,
-            usageDetails: (limit.usageDetails !== null && typeof limit.usageDetails === 'object'
-              ? limit.usageDetails
-              : undefined) as Record<string, unknown> | undefined
-          };
-        }
-      }
-      return item;
-    });
+  if (!Array.isArray(result.limits)) {
+    return result;
   }
+  const amount = (value: unknown): number | undefined => asNumber(value) ?? undefined;
+  result.limits = result.limits.map((item) => {
+    if (typeof item !== 'object' || item === null) {
+      return item;
+    }
+    const limit = item as unknown as Record<string, unknown>;
+    const usageWindow = limit.type === TOKEN_LIMIT_TYPE || limit.type === CREDIT_LIMIT_TYPE;
+    const mcpWindow = limit.type === TIME_LIMIT_TYPE;
+    return {
+      type: usageWindow ? getTokenLimitLabel(limit) : mcpWindow ? MCP_LIMIT_LABEL : String(limit.type ?? 'Unknown'),
+      rawType: typeof limit.type === 'string' ? limit.type : undefined,
+      unit: amount(limit.unit),
+      number: amount(limit.number),
+      percentage: amount(limit.percentage) ?? 0,
+      currentValue: amount(limit.currentValue),
+      total: amount(limit.usage),
+      remaining: amount(limit.remaining),
+      nextResetTime: amount(limit.nextResetTime),
+      usageDetails: Array.isArray(limit.usageDetails) ? limit.usageDetails : undefined
+    };
+  });
   return result;
 }
 
@@ -128,45 +155,11 @@ function formatNumber(num: number): string {
   return num.toLocaleString('en-US');
 }
 
-/**
- * Get token limit information from quota data
- */
-function getTokenLimitInfo(quotaData: ProcessedQuotaLimit | null): { tokenLimit: number; tokenPct: number } {
-  let tokenLimit = DEFAULT_TOKEN_LIMIT;
-  let tokenPct = 0;
-  let hasFiveHourMatch = false;
-  if (!quotaData?.limits) return { tokenLimit, tokenPct };
-  for (const limit of quotaData.limits) {
-    if (isFiveHourTokenLimit(limit)) {
-      tokenPct = typeof limit.percentage === 'number' ? limit.percentage : 0;
-      tokenLimit = limit.total || DEFAULT_TOKEN_LIMIT;
-      hasFiveHourMatch = true;
-      break;
-    }
-  }
-  if (!hasFiveHourMatch) {
-    for (const limit of quotaData.limits) {
-      if (limit.rawType === TOKEN_LIMIT_TYPE || limit.rawType === CREDIT_LIMIT_TYPE || limit.type === FIVE_HOUR_TOKEN_LIMIT_LABEL) {
-        tokenPct = typeof limit.percentage === 'number' ? limit.percentage : 0;
-        tokenLimit = limit.total || DEFAULT_TOKEN_LIMIT;
-        break;
-      }
-    }
-  }
-  return { tokenLimit, tokenPct };
-}
-
-/**
- * Format MCP tool details as readable lines
- */
 function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function formatPlanLevel(level: string | undefined): string {
-  if (!level) {
-    return '';
-  }
+function formatPlanLevel(level: string): string {
   return level.charAt(0).toUpperCase() + level.slice(1).toLowerCase();
 }
 
@@ -204,65 +197,93 @@ function formatMarkdownTable(headers: string[], separator: string[], rows: strin
   return [`| ${headers.join(' | ')} |`, `|${separator.join('|')}|`, ...tableRows].join('\n');
 }
 
-function formatMarkdownHeader(
-  platformName: string,
-  startTime: string,
-  endTime: string,
-  level: string | undefined,
-  credentials?: Credentials
-): string {
-  const title = level
-    ? `${MAIN_TITLE_PREFIX}${formatPlanLevel(level)}`
-    : '### 📊 Z.ai GLM Coding Plan';
-  const lines = [
-    title,
-    '',
-    `- **Platform**: ${platformName}`,
-    `- **Period**: ${startTime} → ${endTime}`
-  ];
-  if (credentials) {
-    lines.push(`- **Key**: ${credentials.label} (${credentials.source})`);
-  }
-  return lines.join('\n');
+function isMcpWindow(limit: QuotaLimitItem): boolean {
+  return limit.rawType === TIME_LIMIT_TYPE || limit.type === MCP_LIMIT_LABEL;
 }
 
-function formatQuotaWindowLabel(type: string): string {
-  if (type === FIVE_HOUR_TOKEN_LIMIT_LABEL) {
-    return `${ROW_EMOJI.TOKEN} 5h Token`;
+/**
+ * Short name of a limit's window, built from the response so it fits any plan.
+ * Hours and weeks are decoded; anything else keeps its raw codes.
+ */
+function getWindowName(limit: QuotaLimitItem): string {
+  if (isMcpWindow(limit)) {
+    return MCP_WINDOW;
   }
-  if (type === 'Token usage(Weekly)') {
-    return `${ROW_EMOJI.WEEKLY} Weekly`;
+  if (limit.unit === HOUR_UNIT && typeof limit.number === 'number') {
+    return `${limit.number}h`;
   }
-  if (type === MCP_LIMIT_LABEL) {
-    return `${ROW_EMOJI.MCP} MCP (1 Month)`;
+  if (limit.unit === WEEK_UNIT && (limit.number === undefined || limit.number === 1)) {
+    return WEEKLY_WINDOW;
   }
-  return type;
+  if (typeof limit.unit === 'number' && typeof limit.number === 'number') {
+    return `usage(unit=${limit.unit}, number=${limit.number})`;
+  }
+  return limit.type || 'Unknown';
+}
+
+function formatQuotaWindowLabel(limit: QuotaLimitItem): string {
+  const name = getWindowName(limit);
+  if (name === MCP_WINDOW) {
+    return `${ROW_EMOJI.MCP} ${MCP_WINDOW}`;
+  }
+  if (name === WEEKLY_WINDOW) {
+    return `${ROW_EMOJI.WEEKLY} Weekly Window`;
+  }
+  if (/^\d+h$/.test(name)) {
+    return `${ROW_EMOJI.TOKEN} ${name} Window`;
+  }
+  return name;
+}
+
+/**
+ * Share of a window that is used. Exact when the response carries absolute
+ * amounts (the API's own `percentage` is a floored integer), else that integer.
+ */
+function getUsedPercentage(limit: QuotaLimitItem): number {
+  if (typeof limit.currentValue === 'number' && typeof limit.total === 'number' && limit.total > 0) {
+    return (limit.currentValue / limit.total) * 100;
+  }
+  return typeof limit.percentage === 'number' ? limit.percentage : 0;
+}
+
+/**
+ * "used / allowance (share)" in the plan's own unit, or just the share when
+ * the response has no absolute amounts.
+ */
+function formatUsageCell(limit: QuotaLimitItem): string {
+  const percentage = formatPercentage(getUsedPercentage(limit));
+  return typeof limit.currentValue === 'number' && typeof limit.total === 'number'
+    ? `${formatNumber(limit.currentValue)} / ${formatNumber(limit.total)} (${percentage})`
+    : percentage;
+}
+
+function formatAmount(limit: QuotaLimitItem | undefined): string {
+  return typeof limit?.currentValue === 'number' && typeof limit.total === 'number'
+    ? `**${formatNumber(limit.currentValue)} / ${formatNumber(limit.total)}**`
+    : '—';
 }
 
 function formatQuotaLimitsTable(quotaData: ProcessedQuotaLimit | null): string {
-  const rows = quotaData?.limits?.length
-    ? quotaData.limits.map((limit) => {
-        const percentage = typeof limit.percentage === 'number' ? limit.percentage : 0;
-        return [
-          formatQuotaWindowLabel(limit.type || 'Unknown'),
-          `${percentage.toFixed(1)}%`,
-          formatProgressLine(limit.type || 'Unknown', percentage),
-          limit.type === MCP_LIMIT_LABEL ? '—' : formatResetCell(limit.nextResetTime)
-        ];
-      })
+  const limits = quotaData?.limits ?? [];
+  const rows = limits.length
+    ? limits.map((limit) => [
+        formatQuotaWindowLabel(limit),
+        formatUsageCell(limit),
+        formatProgressLine(limit.type || 'Unknown', getUsedPercentage(limit)),
+        isMcpWindow(limit) ? '—' : formatResetCell(limit.nextResetTime)
+      ])
     : [['No quota data available', '—', '—', '—']];
   return formatMarkdownTable(['Window', 'Usage', 'Progress', 'Resets In'], ['--------', '------:', '----------', '-----------'], rows);
 }
 
-function formatQuotaUsageTable(quotaData: ProcessedQuotaLimit | null, modelData: Record<string, unknown> | null): string {
-  const tokenCount = asNumber((modelData?.totalUsage as Record<string, unknown> | undefined)?.totalTokensUsage);
-  const { tokenLimit } = getTokenLimitInfo(quotaData);
-  const mcpLimit = quotaData?.limits?.find((limit) => limit.type === MCP_LIMIT_LABEL);
-  const mcpCurrent = asNumber(mcpLimit?.currentValue);
-  const mcpTotal = asNumber(mcpLimit?.total);
+function formatQuotaUsageTable(quotaData: ProcessedQuotaLimit | null): string {
+  const limits = quotaData?.limits ?? [];
+  // The first usage window is the short one the plan resets every few hours.
+  const current = limits.find((limit) => !isMcpWindow(limit));
+  const currentName = current ? getWindowName(current) : 'current window';
   return formatMarkdownTable(['Metric', 'Value'], ['--------', '------:'], [
-    ['💰 **Token Used**', tokenCount === null ? '—' : `**${formatNumber(tokenCount)} / ${formatNumber(tokenLimit)}**`],
-    ['🔌 **MCP Used**', mcpCurrent === null || mcpTotal === null ? '—' : `**${mcpCurrent} / ${mcpTotal}**`]
+    [`💰 **Used (${currentName})**`, formatAmount(current)],
+    ['🔌 **MCP Used**', formatAmount(limits.find(isMcpWindow))]
   ]);
 }
 
@@ -280,29 +301,29 @@ function formatMcpToolLabel(modelCode: string): string {
 }
 
 function formatMcpBreakdownTable(quotaData: ProcessedQuotaLimit | null): string {
-  const mcpLimit = quotaData?.limits?.find((limit) => limit.type === MCP_LIMIT_LABEL);
-  const details = Array.isArray(mcpLimit?.usageDetails)
-    ? mcpLimit.usageDetails
-    : [];
-  const rows = details.length
-    ? details.map((detail) => [formatMcpToolLabel(String((detail as Record<string, unknown>).modelCode)), formatNumber(Number((detail as Record<string, unknown>).usage))])
+  const details = (quotaData?.limits ?? []).find(isMcpWindow)?.usageDetails;
+  const entries = Array.isArray(details) ? details : [];
+  const rows = entries.length
+    ? entries.map((detail) => {
+        const entry = (detail ?? {}) as Record<string, unknown>;
+        return [formatMcpToolLabel(String(entry.modelCode)), formatNumber(Number(entry.usage))];
+      })
     : [['No MCP data available', '—']];
   return formatMarkdownTable(['Tool', 'Count'], ['------', '------:'], rows);
 }
 
-function formatModelUsageTable(modelData: Record<string, unknown> | null, quotaData: ProcessedQuotaLimit | null, detailed: boolean): string {
+function formatModelUsageTable(modelData: Record<string, unknown> | null, detailed: boolean): string {
   const totalUsage = modelData?.totalUsage as Record<string, unknown> | undefined;
   const rows: string[][] = [];
-  const { tokenLimit, tokenPct } = getTokenLimitInfo(quotaData);
-  const calls = asNumber(totalUsage?.totalModelCallCount);
   const tokens = asNumber(totalUsage?.totalTokensUsage);
+  const calls = asNumber(totalUsage?.totalModelCallCount);
+  // Token totals stand on their own: the window allowance may be in credits,
+  // so a token count is never presented as a share of it.
   if (tokens !== null) {
-    const pct24h = Math.round((tokens / tokenLimit) * 100);
-    rows.push(['🔢 Total Tokens', `${formatNumber(tokens)} (${pct24h}% of 5h limit)`]);
-    rows.push(['⏱️ 5h Window', `${tokenPct.toFixed(1)}% of ${formatNumber(tokenLimit)}`]);
+    rows.push(['🔢 Total Tokens (24h)', formatNumber(tokens)]);
   }
   if (calls !== null) {
-    rows.push(['📞 Total Calls', formatNumber(calls)]);
+    rows.push(['📞 Total Calls (24h)', formatNumber(calls)]);
   }
   if (detailed && Array.isArray(totalUsage?.modelSummaryList)) {
     for (const model of totalUsage.modelSummaryList as Record<string, unknown>[]) {
@@ -327,25 +348,127 @@ function formatToolUsageTable(toolData: Record<string, unknown> | null): string 
   return formatMarkdownTable(['Tool', 'Count'], ['------', '------:'], rows.length > 0 ? rows : [['No tool usage data available', '—']]);
 }
 
-function formatMarkdownOutput(
-  credentials: Credentials,
-  startTime: string,
-  endTime: string,
-  quotaData: ProcessedQuotaLimit | null,
-  modelData: Record<string, unknown> | null,
-  toolData: Record<string, unknown> | null,
-  detailed: boolean
-): string {
-  const platformName = getPlatformName(credentials.platform);
-  const level = quotaData?.level as string | undefined;
-  return [
-    formatMarkdownHeader(platformName, startTime, endTime, level, credentials),
-    `${SECTION_HEADERS.QUOTA_LIMITS}\n\n${formatQuotaLimitsTable(quotaData)}`,
-    `${SECTION_HEADERS.QUOTA_USAGE}\n\n${formatQuotaUsageTable(quotaData, modelData)}`,
-    `${SECTION_HEADERS.MCP_BREAKDOWN}\n\n${formatMcpBreakdownTable(quotaData)}`,
-    `${SECTION_HEADERS.MODEL_USAGE}\n\n${formatModelUsageTable(modelData, quotaData, detailed)}`,
-    `${SECTION_HEADERS.TOOL_USAGE}\n\n${formatToolUsageTable(toolData)}`
-  ].join('\n\n');
+// ============================================================================
+// PER-KEY REPORT
+// ============================================================================
+
+function formatKeyStatus(credentials: Credentials): string {
+  return credentials.active === false ? 'inactive' : 'active';
+}
+
+/** Title line of a Markdown error block, without the "### ⚠️ " prefix. */
+function formatErrorTitle(error: string): string {
+  return error.split('\n')[0].replace(/^### ⚠️ /, '');
+}
+
+/** True when every endpoint failed for a key, so there is nothing to tabulate. */
+function isTotalFailure(usage: KeyUsage): boolean {
+  return usage.error !== null && !usage.quotaData && !usage.modelData && !usage.toolData;
+}
+
+/** Keep rows distinguishable when several keys carry the same label. */
+function uniqueLabels(labels: string[]): string[] {
+  const seen = new Map<string, number>();
+  return labels.map((label) => {
+    const count = (seen.get(label) ?? 0) + 1;
+    seen.set(label, count);
+    return count === 1 ? label : `${label} (${count})`;
+  });
+}
+
+function formatMarkdownHeader(usage: KeyUsage, label: string): string {
+  const level = usage.quotaData?.level;
+  const title = level ? `${MAIN_TITLE_PREFIX}${formatPlanLevel(String(level))}` : MAIN_TITLE;
+  const lines = [
+    title,
+    '',
+    `- **Platform**: ${getPlatformName(usage.credentials.platform)}`,
+    `- **Period**: ${usage.startTime} → ${usage.endTime}`,
+    `- **Key**: ${label} (${usage.credentials.source})`
+  ];
+  return lines.join('\n');
+}
+
+/**
+ * One row per key, one column per window any of them reports.
+ * @param usages - Usage of every key, in the order they will be listed
+ * @param labels - Display labels, same order as `usages`
+ */
+function formatKeySummaryTable(usages: KeyUsage[], labels: string[]): string {
+  const windows: string[] = [];
+  for (const usage of usages) {
+    for (const limit of usage.quotaData?.limits ?? []) {
+      const name = getWindowName(limit);
+      if (!windows.includes(name)) {
+        windows.push(name);
+      }
+    }
+  }
+
+  const rows = usages.map((usage, index) => {
+    const failure = isTotalFailure(usage) && usage.error !== null ? usage.error : null;
+    const level = usage.quotaData?.level;
+    const totalUsage = usage.modelData?.totalUsage as Record<string, unknown> | undefined;
+    const tokens = asNumber(totalUsage?.totalTokensUsage);
+    const calls = asNumber(totalUsage?.totalModelCallCount);
+    const cells = windows.map((window) => {
+      const limit = failure ? undefined : usage.quotaData?.limits?.find((item) => getWindowName(item) === window);
+      return limit ? formatPercentage(getUsedPercentage(limit)) : '—';
+    });
+    return [
+      labels[index],
+      formatKeyStatus(usage.credentials),
+      failure ? `⚠️ ${formatErrorTitle(failure)}` : level ? formatPlanLevel(String(level)) : '—',
+      ...cells,
+      tokens === null ? '—' : formatNumber(tokens),
+      calls === null ? '—' : formatNumber(calls)
+    ];
+  });
+
+  const headers = ['Key', 'Status', 'Plan', ...windows, 'Tokens (24h)', 'Calls (24h)'];
+  return formatMarkdownTable(headers, headers.map((header) => '-'.repeat(header.length)), rows);
+}
+
+/** All tables of one key. A key the API rejects gets its error instead. */
+function formatKeyBody(usage: KeyUsage, detailed: boolean): string {
+  if (isTotalFailure(usage) && usage.error !== null) {
+    return usage.error;
+  }
+  const sections = [
+    `${SECTION_HEADERS.QUOTA_LIMITS}\n\n${formatQuotaLimitsTable(usage.quotaData)}`,
+    `${SECTION_HEADERS.QUOTA_USAGE}\n\n${formatQuotaUsageTable(usage.quotaData)}`
+  ];
+  // The monthly MCP pool is a separate limit that not every plan has.
+  if (usage.quotaData?.limits?.some(isMcpWindow)) {
+    sections.push(`${SECTION_HEADERS.MCP_BREAKDOWN}\n\n${formatMcpBreakdownTable(usage.quotaData)}`);
+  }
+  sections.push(`${SECTION_HEADERS.MODEL_USAGE}\n\n${formatModelUsageTable(usage.modelData, detailed)}`);
+  sections.push(`${SECTION_HEADERS.TOOL_USAGE}\n\n${formatToolUsageTable(usage.toolData)}`);
+  return sections.join('\n\n');
+}
+
+/**
+ * Assemble the report: key summary (several keys only), then the full report of
+ * the key OpenCode is using, then — with `allKeys` — one per remaining key.
+ * @param usages - Usage of every key, current key first
+ * @param detailed - Include a per-model usage breakdown
+ * @param allKeys - Include a full report for every key
+ */
+function formatReport(usages: KeyUsage[], detailed: boolean, allKeys: boolean): string {
+  const labels = uniqueLabels(usages.map((usage) => usage.credentials.label));
+  const [primary, ...others] = usages;
+  const parts = [formatMarkdownHeader(primary, labels[0])];
+  if (others.length > 0) {
+    parts.push(`${SECTION_HEADERS.KEY_SUMMARY} (${usages.length} keys)\n\n${formatKeySummaryTable(usages, labels)}`);
+  }
+  parts.push(formatKeyBody(primary, detailed));
+  if (allKeys) {
+    others.forEach((usage, index) => {
+      const heading = `${KEY_SECTION_PREFIX}${labels[index + 1]} (${formatKeyStatus(usage.credentials)}, ${usage.credentials.source})`;
+      parts.push(`${heading}\n\n${formatKeyBody(usage, detailed)}`);
+    });
+  }
+  return parts.join('\n\n');
 }
 
 // ============================================================================
@@ -370,48 +493,60 @@ function createCredentialError(): string {
 // ============================================================================
 
 /**
- * Query all usage statistics
+ * Query the three usage endpoints with one key.
+ * A failing endpoint must not hide the others: its error is remembered for the
+ * per-key summary and the missing data renders as absent.
  * @param credentials - API credentials
- * @param detailed - Include per-model usage breakdown
- * @returns Formatted output string
+ * @param timeWindow - Report period shared by all keys
+ * @param queryParams - Encoded `startTime`/`endTime` for the usage endpoints
+ * @returns Everything learned about the key
  */
-async function queryAllUsage(credentials: Credentials, detailed: boolean): Promise<string> {
+async function queryKeyUsage(credentials: Credentials, timeWindow: TimeWindow, queryParams: string): Promise<KeyUsage> {
   const endpoints = getEndpoints(credentials.platform);
-  const { startTime, endTime } = getTimeWindow();
-  const queryParams = getTimeWindowQueryParams();
-  // Query all endpoints
+  let error: string | null = null;
+  const captureError = (cause: unknown): null => {
+    error ??= cause instanceof Error ? cause.message : String(cause);
+    return null;
+  };
+
   const [quotaResponse, modelResponse, toolResponse] = await Promise.all([
-    queryEndpoint(endpoints, credentials.token, 'quotaLimit').catch(() => null),
-    queryEndpoint(endpoints, credentials.token, 'modelUsage', queryParams).catch(() => null),
-    queryEndpoint(endpoints, credentials.token, 'toolUsage', queryParams).catch(() => null)
+    queryEndpoint(endpoints, credentials.token, 'quotaLimit').catch(captureError),
+    queryEndpoint(endpoints, credentials.token, 'modelUsage', queryParams).catch(captureError),
+    queryEndpoint(endpoints, credentials.token, 'toolUsage', queryParams).catch(captureError)
   ]);
-  // Process responses
-  const quotaData = quotaResponse
-    ? processQuotaLimit(quotaResponse.data)
-    : null;
-  const modelData = modelResponse
-    ? ((modelResponse.data || modelResponse) as Record<string, unknown>)
-    : null;
-  const toolData = toolResponse
-    ? ((toolResponse.data || toolResponse) as Record<string, unknown>)
-    : null;
-  return formatMarkdownOutput(credentials, startTime, endTime, quotaData, modelData, toolData, detailed);
+
+  return {
+    credentials,
+    startTime: timeWindow.startTime,
+    endTime: timeWindow.endTime,
+    quotaData: quotaResponse ? processQuotaLimit(quotaResponse.data) : null,
+    modelData: modelResponse ? ((modelResponse.data || modelResponse) as Record<string, unknown>) : null,
+    toolData: toolResponse ? ((toolResponse.data || toolResponse) as Record<string, unknown>) : null,
+    error
+  };
 }
 
 /**
  * Execute the GLM quota query and return the Markdown report.
  * Testable core shared by the plugin tool executor and the test suite.
- * @param input - Tool input (`detailed` adds per-model usage breakdown)
+ * @param input - Tool input: `detailed` adds a per-model usage breakdown,
+ *   `allKeys` adds a full report for every stored key
  * @returns Markdown report or Markdown error message
  */
-export async function executeGlmQuota(input?: { detailed?: boolean }): Promise<string> {
-  const detailed = input?.detailed === true;
+export async function executeGlmQuota(input?: { detailed?: boolean; allKeys?: boolean }): Promise<string> {
   try {
-    const credentials = await getCredentials();
-    if (!credentials) {
+    const credentials = await listCredentials();
+    if (credentials.length === 0) {
       return createCredentialError();
     }
-    return await queryAllUsage(credentials, detailed);
+    const timeWindow = getTimeWindow();
+    const queryParams = getTimeWindowQueryParams();
+    const usages: KeyUsage[] = [];
+    // Keys are queried one after another: N keys never means N×3 parallel requests.
+    for (const credential of credentials) {
+      usages.push(await queryKeyUsage(credential, timeWindow, queryParams));
+    }
+    return formatReport(usages, input?.detailed === true, input?.allKeys === true);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (errorMessage.trim().startsWith('### ⚠️ ')) {
@@ -439,6 +574,10 @@ export default Plugin.define({
             detailed: {
               type: 'boolean',
               description: 'Show detailed usage breakdown (per-model token usage)'
+            },
+            allKeys: {
+              type: 'boolean',
+              description: 'Show a full report for every stored API key, not only the active one'
             }
           },
           required: [],
@@ -446,7 +585,7 @@ export default Plugin.define({
         },
         options: { codemode: true },
         async execute(input: unknown) {
-          const args = (input ?? {}) as { detailed?: boolean };
+          const args = (input ?? {}) as { detailed?: boolean; allKeys?: boolean };
           return { content: await executeGlmQuota(args) };
         }
       });

@@ -101,7 +101,7 @@ describe('Reset Time Display Integration', () => {
     const result = await executeGlmQuota()
 
     // Should show countdown + local time: "4h 42m (HH:MM)"
-    assert.match(result, /\| ⏱️ 5h Token \| 45\.0% \| `█████░░░░░░░` \| 4h 42m \(\d{2}:\d{2}\) \|/)
+    assert.match(result, /\| ⏱️ 5h Window \| 45\.0% \| `█████░░░░░░░` \| 4h 42m \(\d{2}:\d{2}\) \|/)
   })
 
   test('renders long reset windows as countdown with day and local time in the Markdown quota table', async () => {
@@ -137,7 +137,7 @@ describe('Reset Time Display Integration', () => {
     const result = await executeGlmQuota()
 
     // Should show countdown + day name + local time: "4d 12h (Day HH:MM)"
-    assert.match(result, /\| 📅 Weekly \| 52\.0% \| `██████░░░░░░` \| 4d 12h \([A-Z][a-z]{2} \d{2}:\d{2}\) \|/)
+    assert.match(result, /\| 📅 Weekly Window \| 52\.0% \| `██████░░░░░░` \| 4d 12h \([A-Z][a-z]{2} \d{2}:\d{2}\) \|/)
   })
 
   test('renders MCP rows without a reset countdown in the Markdown quota table', async () => {
@@ -176,6 +176,7 @@ describe('Reset Time Display Integration', () => {
 
     const result = await executeGlmQuota()
 
-    assert.ok(result.includes('| 🔌 MCP (1 Month) | 12.3% | `█░░░░░░░░░░░` | — |'))
+    // Usage is shown as "used / allowance (share)" in the plan's own unit
+    assert.ok(result.includes('| 🔌 MCP (1 Month) | 123 / 1,000 (12.3%) | `█░░░░░░░░░░░` | — |'))
   })
 })

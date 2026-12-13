@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+- **Usage per API key** - Every key stored for the Z.AI / Zhipu providers is queried (OpenCode v2 `opencode.db`, then v1 `auth.json`, then environment variables; a key stored in several places is listed once). With two or more keys the report starts with a "Usage by API Key" table: one row per key with its label, active/inactive status, plan, one column per quota window the API reports, and 24h tokens and calls.
+- `allKeys` input of the `glm_quota` tool - adds a full report for every stored key instead of only the active one.
+- Keys that share a label are numbered in the report so the rows stay distinguishable.
+
+### Changed
+- Ported to the OpenCode V2 plugin API (`Plugin.define`); credentials are read from the OpenCode v2 SQLite store first (see "Credential Priority" in the README).
+- **Plan-agnostic rendering, aligned with the current Z.ai documentation** - GLM Coding Plan allowances are credits-based for plans sold since July 30, 2026 (`CREDIT_LIMIT`), while legacy subscriptions still answer `TOKENS_LIMIT`. Windows are named by their length from the response (`5h Window`, `Weekly Window`) instead of being called token windows, and usage is shown as `used / allowance (share)` in the plan's own unit.
+- The used share is computed from the absolute amounts (`currentValue / usage`); the API's `percentage` is only used when amounts are missing, because it is a floored integer.
+- The "MCP Tool Breakdown" section is rendered only when the plan has a monthly MCP allowance (`TIME_LIMIT`).
+- `remaining` is carried through from the quota response.
+
+### Fixed
+- 24-hour token totals are no longer divided by the 5-hour allowance. On credits-based plans the allowance is in credits, so the report printed values such as `286,434,508 (1022980% of 5h limit)`. The assumed fallback allowance of 40,000,000 tokens was removed.
+- A key the API rejects with HTTP 200 and `success: false` (for example code `1000`, "身份验证失败") is reported as `API Returned Error` instead of empty "No data available" tables. With several keys the error is shown in that key's row and the other keys are still reported.
+- A limit type the plugin does not know is shown with its raw values instead of being dropped from the per-key summary.
+
 ## [1.8.1] - 2026-07-12
 
 ### Fixed

@@ -223,6 +223,32 @@ function formatParseError(responseBody: string, authToken: string): Error {
 }
 
 /**
+ * Format an API envelope error with Markdown message.
+ *
+ * The monitoring API wraps payloads in `{ code, msg, data, success }`. A body
+ * that reports `success: false` is a rejection even when the HTTP status is 200.
+ * @param response - Parsed response body
+ * @param authToken - Auth token to sanitize from the message
+ * @returns Formatted error with Markdown message
+ */
+function formatApiEnvelopeError(response: ApiResponse, authToken: string): Error {
+  const metadata: Record<string, string> = {
+    Code: String(response.code ?? '—')
+  };
+  if (typeof response.msg === 'string' && response.msg) {
+    metadata.Msg = sanitizeToken(response.msg, authToken);
+  }
+  return new Error(
+    createMarkdownError(
+      'API Returned Error',
+      metadata,
+      'The Z.ai monitoring API rejected the request.',
+      ['Run `/connect` to re-authenticate.', 'Check if your subscription has expired.']
+    )
+  );
+}
+
+/**
  * Make HTTPS request to API endpoint
  * @param options - Request options
  * @returns Promise resolving to API response
@@ -273,6 +299,11 @@ function makeRequest(options: RequestOptions): Promise<ApiResponse> {
 
         try {
           const json = JSON.parse(data) as ApiResponse;
+          if (json && json.success === false) {
+            // Rejections can arrive with HTTP 200: the envelope says so instead.
+            reject(formatApiEnvelopeError(json, options.authToken));
+            return;
+          }
           resolve(json);
         } catch {
           // Use formatParseError for invalid JSON responses
