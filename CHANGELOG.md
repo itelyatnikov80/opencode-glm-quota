@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Removed
 - `baseline-browser-mapping`, a development dependency that nothing used.
+- The `postinstall` step: `npm install` no longer runs `bin/install.js`, which edited the OpenCode configuration (and wrote the name of the V1 upstream package into `plugins`). The installer still runs on purpose: `node bin/install.js`.
 - `@opencode/plugin` as a dependency. OpenCode supplies the SDK whenever it loads a plugin, so the installed copy only brought its dependency tree into the repository: 222 packages of the lockfile, among them the 22 open `tar` advisories. The three SDK members the plugin uses are declared in `src/plugin-sdk.ts`, and CI type-checks the source against the real package (`tsconfig.sdk.json`). The only runtime dependency left is `jsonc-parser`, used by `bin/install.js`.
 
 ### Security

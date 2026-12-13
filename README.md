@@ -49,11 +49,13 @@ The npm package `opencode-glm-quota` is published by the upstream project and st
 ```bash
 git clone https://github.com/itelyatnikov80/opencode-glm-quota.git
 cd opencode-glm-quota
-npm install        # also runs bin/install.js (postinstall), see below
+npm install        # dependencies only: nothing touches your OpenCode configuration
 npm run build      # compiles TypeScript to dist/
+mkdir -p ~/.config/opencode/plugins/opencode-glm-quota
+cp -R dist/. ~/.config/opencode/plugins/opencode-glm-quota/
 ```
 
-`bin/install.js` copies the `/glm_quota` command, the skill and the agent into `~/.config/opencode/` and adds the **package name** `opencode-glm-quota` to the `plugins` array of `~/.config/opencode/opencode.json(c)`. That name resolves to the upstream npm package, which is V1-only. To load this build instead, replace the name with the path to the `dist` directory:
+**Every directory with an `index.js` under `~/.config/opencode/plugins/` is loaded automatically**, so no `plugins` entry is needed, and listing the same directory again does not load it twice. Pointing `plugins` at the `dist` directory works as well:
 
 ```jsonc
 {
@@ -62,9 +64,18 @@ npm run build      # compiles TypeScript to dist/
 }
 ```
 
-The simplest place is `~/.config/opencode/plugins/opencode-glm-quota/`: copy the build there with `cp -R dist/. ~/.config/opencode/plugins/opencode-glm-quota/`. **Every directory with an `index.js` under `~/.config/opencode/plugins/` is loaded automatically**, so the `plugins` entry is not needed for it, and listing the same directory again does not load it twice.
+**The `/glm_quota` command.** To get the command, the skill and the agent, copy the three integration files (without them the tool still works through agents and in Code Mode):
+
+```bash
+mkdir -p ~/.config/opencode/command ~/.config/opencode/skills/glm-quota ~/.config/opencode/agents
+cp integration/command/glm_quota.md      ~/.config/opencode/command/
+cp integration/skills/glm-quota/SKILL.md ~/.config/opencode/skills/glm-quota/
+cp integration/agents/glm-quota-exec.md  ~/.config/opencode/agents/
+```
 
 Keep one copy of the plugin in that directory: two copies give two plugins with the same `id`, and running sessions keep answering with the previous one. If an earlier version of this plugin lives there, move it elsewhere; the directory is watched, so no reload is needed for that. After you change the `plugins` entry, run `/reload`: OpenCode applies configuration changes live, but a plugin that was already loaded stays active in running sessions until they are reloaded.
+
+`bin/install.js` is no longer started by `npm install` (it used to run through `postinstall`). It copies the integration files, but also writes the **package name** `opencode-glm-quota` into `plugins`, and that name resolves to the upstream npm package, which is V1-only. Run it only on purpose: `node bin/install.js --force`.
 
 Observed with OpenCode 2.1.2.
 
@@ -233,7 +244,7 @@ A key that appears in several sources is listed once, from the first source. Key
 ## Development
 
 ```bash
-npm install          # install dependencies (also runs the installer, see Installation)
+npm install          # dependencies only; nothing touches your OpenCode configuration
 npm run build        # compile TypeScript to dist/
 npm run lint         # eslint src/
 npm test             # all tests (node:test through tsx)
