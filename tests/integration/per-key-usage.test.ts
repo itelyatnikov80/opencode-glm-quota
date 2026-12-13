@@ -56,6 +56,38 @@ function createMockRequest(responder: Responder) {
   }
 }
 
+/**
+ * Like createMockRequest, but the answers for `slowToken` arrive late, and every
+ * request start and end is recorded, so a test can tell parallel keys from
+ * keys queried one after the other.
+ */
+function createDelayedMockRequest(responder: Responder, events: string[], slowToken: string): typeof https.request {
+  return ((
+    options: RequestOptions,
+    callback: (response: EventEmitter & { statusCode?: number }) => void
+  ): MockRequest => {
+    const request = new EventEmitter() as MockRequest
+    const token = String((options.headers as Record<string, string> | undefined)?.Authorization ?? '')
+    const mockResponse = responder(options.path ?? '', token)
+    events.push(`start:${token}`)
+
+    request.destroy = () => {}
+    request.setTimeout = () => request
+    request.end = () => {
+      setTimeout(() => {
+        const response = new EventEmitter() as EventEmitter & { statusCode?: number }
+        response.statusCode = mockResponse.statusCode
+        callback(response)
+        response.emit('data', JSON.stringify(mockResponse.body))
+        response.emit('end')
+        events.push(`end:${token}`)
+      }, token === slowToken ? 20 : 1)
+    }
+
+    return request
+  }) as typeof https.request
+}
+
 /** Same envelope as live responses: { code, msg, data, success }. */
 function envelope(data: unknown): MockResponse {
   return { statusCode: 200, body: { code: 200, msg: 'Operation successful', data, success: true } }
@@ -247,6 +279,31 @@ describe('Usage report: plan-agnostic rendering and per-key summary', () => {
     // Keys identify the rows; the secrets themselves never reach the report
     assert.ok(!result.includes('token-a'))
     assert.ok(!result.includes('token-b'))
+  })
+
+  it('queries every stored key concurrently, so the report waits for the slowest key only', async () => {
+    writeAuthJson(fakeHome.home, { 'zai-coding-plan': 'token-a', zai: 'token-b' })
+    const events: string[] = []
+    https.request = createDelayedMockRequest(
+      responderFor({
+        'token-a': usageSet(TOKEN_PLAN_QUOTA, modelUsage(12500000, 1234)),
+        'token-b': usageSet(CREDIT_PLAN_QUOTA, modelUsage(236871375, 523))
+      }),
+      events,
+      'token-a'
+    )
+    syncBuiltinESMExports()
+
+    const result = await executeGlmQuota()
+
+    assert.ok(result.includes('##### 🔑 Usage by API Key (2 keys)'))
+    // The second key must not wait for every answer of the first one.
+    assert.ok(
+      events.indexOf('start:token-b') < events.indexOf('end:token-a'),
+      `Keys were queried one after the other: ${events.join(' ')}`
+    )
+    // The rows keep the credential order whatever the answers' order was.
+    assert.ok(result.indexOf('| zai-coding-plan |') < result.indexOf('| zai |'))
   })
 
   it('gives a window type it does not know its own summary column instead of dropping it', async () => {

@@ -541,11 +541,11 @@ export async function executeGlmQuota(input?: { detailed?: boolean; allKeys?: bo
     }
     const timeWindow = getTimeWindow();
     const queryParams = getTimeWindowQueryParams();
-    const usages: KeyUsage[] = [];
-    // Keys are queried one after another: N keys never means N×3 parallel requests.
-    for (const credential of credentials) {
-      usages.push(await queryKeyUsage(credential, timeWindow, queryParams));
-    }
+    // Every key is queried at the same time: the report waits for the slowest
+    // key, not for the sum of them. Promise.all keeps the credential order.
+    const usages = await Promise.all(
+      credentials.map((credential) => queryKeyUsage(credential, timeWindow, queryParams))
+    );
     return formatReport(usages, input?.detailed === true, input?.allKeys === true);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
