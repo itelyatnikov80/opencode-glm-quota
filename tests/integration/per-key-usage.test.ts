@@ -306,6 +306,43 @@ describe('Usage report: plan-agnostic rendering and per-key summary', () => {
     assert.ok(result.indexOf('| zai-coding-plan |') < result.indexOf('| zai |'))
   })
 
+  it('adds up the per-model tokens when the API total reads zero', async () => {
+    process.env.ZAI_API_KEY = 'token-a'
+    stubRequests(
+      responderFor({
+        'token-a': usageSet(TOKEN_PLAN_QUOTA, envelope({
+          totalUsage: {
+            totalModelCallCount: 12,
+            totalTokensUsage: 0,
+            modelSummaryList: [
+              { modelName: 'GLM-5.4', totalTokens: 300 },
+              { modelName: 'GLM-5.3-Flash', totalTokens: 200 }
+            ]
+          }
+        }))
+      })
+    )
+
+    const result = await executeGlmQuota()
+
+    assert.ok(result.includes('| 🔢 Total Tokens (24h) | 500 (sum over models) |'), `Unexpected total: ${result}`)
+    assert.ok(result.includes('| 📞 Total Calls (24h) | 12 |'), 'The calls total is reported as it is')
+  })
+
+  it('takes the API total as it is when it is not zero', async () => {
+    process.env.ZAI_API_KEY = 'token-a'
+    stubRequests(
+      responderFor({
+        'token-a': usageSet(TOKEN_PLAN_QUOTA, modelUsage(12500000, 1234))
+      })
+    )
+
+    const result = await executeGlmQuota()
+
+    assert.ok(result.includes('| 🔢 Total Tokens (24h) | 12,500,000 |'))
+    assert.ok(!result.includes('sum over models'))
+  })
+
   it('gives a window type it does not know its own summary column instead of dropping it', async () => {
     const futureQuota = envelope({
       level: 'pro',

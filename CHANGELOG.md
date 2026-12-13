@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - Development toolchain: ESLint 10 with a flat config (`eslint.config.js`) and `typescript-eslint` 8 replace ESLint 8 and `@typescript-eslint` 6; `c8` 12 replaces `c8` 10. **Node.js 20.19 or newer is required to build and test**, and CI tests Node 20, 22 and 24 instead of 18, 20 and 22.
 - `overrides` in `package.json` now hold `minimatch` at `^11.0.13` (was `^9.0.7`) and `glob` at `^14.0.9`: the lint and coverage tools declare older ranges that still carry advisories.
 - All stored keys are queried at the same time instead of one after the other. With several working keys the report now takes about as long as the slowest key instead of the sum of them. Measured against the live API on 2026-12-14: a call with two keys, one of them rejected, took 1.1-1.8 s; each additional working key used to add a full round of requests.
+- `src/index.ts` is split in three: `quota.ts` parses the API responses once into a typed snapshot (`KeyUsage`), `report.ts` turns the snapshot into Markdown as a pure function, and `index.ts` only defines the plugin and the tool. The report output is unchanged.
+- When the 24h token total of the API reads zero while the per-model list carries tokens, the per-model tokens are added up and the report marks the total with `(sum over models)`.
 
 ### Fixed
 - 24-hour token totals are no longer divided by the 5-hour allowance. On credits-based plans the allowance is in credits, so the report printed values such as `286,434,508 (1022980% of 5h limit)`. The assumed fallback allowance of 40,000,000 tokens was removed.
@@ -32,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Removed
 - `baseline-browser-mapping`, a development dependency that nothing used.
 - The `postinstall` step: `npm install` no longer runs `bin/install.js`, which edited the OpenCode configuration (and wrote the name of the V1 upstream package into `plugins`). The installer still runs on purpose: `node bin/install.js`.
+- Legacy code that nothing used: `src/utils/reset-timer.ts`, the unused exports of `token-limits.ts`, the `ZHIPU_DEV` endpoints, `createBoxedError` and the `BOX_WIDTH`/`HEADER` constants of the pre-Markdown output.
 - `@opencode/plugin` as a dependency. OpenCode supplies the SDK whenever it loads a plugin, so the installed copy only brought its dependency tree into the repository: 222 packages of the lockfile, among them the 22 open `tar` advisories. The three SDK members the plugin uses are declared in `src/plugin-sdk.ts`, and CI type-checks the source against the real package (`tsconfig.sdk.json`). The only runtime dependency left is `jsonc-parser`, used by `bin/install.js`.
 
 ### Security

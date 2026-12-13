@@ -258,18 +258,22 @@ Tests never read your real credentials: they point the plugin at temporary store
 
 ```
 src/
-  index.ts              # Plugin definition, report rendering, per-key summary
+  index.ts              # Plugin definition and the tool executor
+  quota.ts              # The model: API responses are parsed here, once, into a typed snapshot
+  report.ts             # The Markdown report, a pure function of that snapshot
   plugin-sdk.ts         # Local stand-in for the three members of the plugin SDK in use
   api/
-    client.ts           # HTTPS client: timeout, HTTP and envelope errors
+    client.ts           # HTTPS client: timeout, UTF-8 decoding, HTTP and envelope errors
     endpoints.ts        # Monitoring endpoints per platform
     platforms.ts        # Provider ID -> platform
   utils/
     credentials.ts      # Credential discovery (opencode.db -> auth.json -> env), listCredentials()
     auth-path.ts        # Candidate paths of auth.json
+    countdown.ts        # Reset countdown and local clock time
     time-window.ts      # 24-hour rolling window
-    token-limits.ts     # Window label helpers
+    token-limits.ts     # Window label helper
     progress-bar.ts, markdown-constants.ts, error-formatter.ts, date-formatter.ts
+  types/bun-sqlite.d.ts # The part of bun:sqlite the credential reader uses
 integration/
   command/glm_quota.md          # /glm_quota slash command
   agents/glm-quota-exec.md      # Minimal executor agent
