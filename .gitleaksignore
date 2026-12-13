@@ -1,0 +1,8 @@
+3417ba8d7953068f4c5bee6d9a4aac2fab3b5b08:tests/error-handling/network-errors.test.ts:hardcoded-password:39
+3417ba8d7953068f4c5bee6d9a4aac2fab3b5b08:tests/error-handling/auth-errors.test.ts:hardcoded-password:28
+3417ba8d7953068f4c5bee6d9a4aac2fab3b5b08:tests/error-handling/auth-errors.test.ts:hardcoded-password:58
+3417ba8d7953068f4c5bee6d9a4aac2fab3b5b08:tests/error-handling/api-errors.test.ts:hardcoded-password:27
+3417ba8d7953068f4c5bee6d9a4aac2fab3b5b08:tests/error-handling/api-errors.test.ts:hardcoded-password:56
+3417ba8d7953068f4c5bee6d9a4aac2fab3b5b08:tests/error-handling/parse-errors.test.ts:hardcoded-password:27
+d13252a0b3bf89284ea4466f3bb89d8185e0588c:tests/error-handling/token-sanitization.test.ts:generic-api-key:9
+d13252a0b3bf89284ea4466f3bb89d8185e0588c:tests/error-handling/token-sanitization.test.ts:generic-api-key:32

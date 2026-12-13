@@ -24,7 +24,7 @@ describe('formatParseError', () => {
   })
 
   it('sanitizes token from response body', () => {
-    const secret = 'sk-parse-secret'
+    const secret = 'sk-parse-secret' // gitleaks:allow (dummy value of a sanitization test)
     const err = formatParseError(`Invalid JSON with ${secret} exposed`, secret)
     assert.ok(!err.message.includes(secret))
     assert.ok(err.message.includes('***'))

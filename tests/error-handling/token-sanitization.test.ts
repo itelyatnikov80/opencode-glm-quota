@@ -6,7 +6,7 @@ describe('sanitizeToken', () => {
   test('replaces token with *** when token appears in message', () => {
     // Arrange
     const message = 'Authentication failed with token abc123def456'
-    const token = 'abc123def456'
+    const token = 'abc123def456' // gitleaks:allow (dummy value of a sanitization test)
 
     // Act
     const result = sanitizeToken(message, token)
@@ -29,7 +29,7 @@ describe('sanitizeToken', () => {
   test('returns original message when token is not in message', () => {
     // Arrange
     const message = 'Authentication failed'
-    const token = 'abc123def456'
+    const token = 'abc123def456' // gitleaks:allow (dummy value of a sanitization test)
 
     // Act
     const result = sanitizeToken(message, token)

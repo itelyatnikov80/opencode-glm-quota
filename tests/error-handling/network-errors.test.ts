@@ -36,7 +36,7 @@ describe('Network Error Handling', () => {
     })
 
     it('sanitizes token for other error types', () => {
-      const secret = 'sk-net-secret'
+      const secret = 'sk-net-secret' // gitleaks:allow (dummy value of a sanitization test)
       const err = Object.assign(new Error(`Error with ${secret}`), { code: 'ENOTFOUND' })
       const result = formatNetworkError(err, secret)
       assert.ok(!result.message.includes(secret))
