@@ -4,6 +4,7 @@
  */
 
 import * as https from 'node:https';
+import { StringDecoder } from 'node:string_decoder';
 import type { Endpoints } from './endpoints.js';
 import { sanitizeToken, createMarkdownError } from '../utils/error-formatter.js';
 
@@ -274,13 +275,17 @@ function makeRequest(options: RequestOptions): Promise<ApiResponse> {
     };
 
     const req = https.request(httpsOptions, (res) => {
+      // Decode the body as one UTF-8 stream: a multi-byte character (the API
+      // answers in Chinese too) may be split across two chunks.
+      const decoder = new StringDecoder('utf8');
       let data = '';
 
-      res.on('data', (chunk) => {
-        data += chunk;
+      res.on('data', (chunk: string | Buffer) => {
+        data += typeof chunk === 'string' ? chunk : decoder.write(chunk);
       });
 
       res.on('end', () => {
+        data += decoder.end();
         if (res.statusCode !== 200) {
           // Use appropriate error formatter based on status code
           const statusCode = res.statusCode!;

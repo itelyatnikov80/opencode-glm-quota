@@ -110,4 +110,39 @@ describe('makeRequest', () => {
       }
     );
   });
+
+  test('decodes a multi-byte character split across two response chunks', async () => {
+    const body = Buffer.from(
+      JSON.stringify({ code: 1000, msg: '身份验证失败。', success: false }),
+      'utf8'
+    );
+    // Cut inside the first character of the message: its first byte travels in
+    // one chunk, the remaining bytes in the next.
+    const splitAt = body.indexOf(Buffer.from('身')) + 1;
+
+    await withLocalHttpsServer(
+      (_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.write(body.subarray(0, splitAt));
+        setTimeout(() => res.end(body.subarray(splitAt)), 10);
+      },
+      async (port) => {
+        await assert.rejects(
+          () => makeRequest({
+            url: `https://localhost:${port}/api/monitor/usage/quota/limit`,
+            authToken: 'test-token'
+          }),
+          (error: unknown) => {
+            assert.ok(error instanceof Error, 'Rejection should be an Error');
+            assert.ok(
+              error.message.includes('身份验证失败'),
+              `The message must survive the chunk boundary: ${error.message}`
+            );
+            assert.ok(!error.message.includes('\uFFFD'), 'No replacement characters');
+            return true;
+          }
+        );
+      }
+    );
+  });
 });

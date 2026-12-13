@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - A key the API rejects with HTTP 200 and `success: false` (for example code `1000`, "身份验证失败") is reported as `API Returned Error` instead of empty "No data available" tables. With several keys the error is shown in that key's row and the other keys are still reported.
 - A limit type the plugin does not know is shown with its raw values instead of being dropped from the per-key summary.
 - Dead initializers in `src/api/client.ts` (`let message = ''` followed by an assignment on every branch), reported by ESLint 10's `no-useless-assignment`.
+- Response bodies are decoded as one UTF-8 stream. A multi-byte character that was split across two network chunks turned into replacement characters, which garbled API messages outside ASCII (the API answers in Chinese as well).
 
 ### Removed
 - `baseline-browser-mapping`, a development dependency that nothing used.
