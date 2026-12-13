@@ -1,0 +1,36 @@
+# Dependabot version updates: keeps dependencies current with pull requests.
+#
+# Vulnerability and malware alerts and automatic security updates are switched
+# on in the repository settings (Settings -> Advanced Security -> Dependabot);
+# they need no file.
+#
+# Options reference:
+# https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+
+version: 2
+updates:
+  # Runtime and dev dependencies (package.json / package-lock.json)
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      # Minor and patch bumps of dev-only tooling share one pull request.
+      # Runtime dependencies and major upgrades stay separate so that each
+      # can be reviewed on its own.
+      dev-minor-and-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  # Actions used by the workflows (actions/checkout, actions/setup-node, ...)
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope

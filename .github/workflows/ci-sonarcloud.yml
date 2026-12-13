@@ -10,8 +10,11 @@ permissions:
   contents: read
   pull-requests: write
 
+# The SonarCloud project and its token belong to the upstream repository, so
+# these jobs only run there and are skipped in forks.
 jobs:
   build-and-test:
+    if: github.repository == 'guyinwonder168/opencode-glm-quota'
     name: Build & Test (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
 
@@ -70,6 +73,7 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   validate-docs:
+    if: github.repository == 'guyinwonder168/opencode-glm-quota'
     name: Validate Documentation
     runs-on: ubuntu-latest
 

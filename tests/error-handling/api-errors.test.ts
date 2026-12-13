@@ -24,7 +24,7 @@ describe('formatApiError - 429 Rate Limit', () => {
   })
 
   it('sanitizes token from response', () => {
-    const secret = 'sk-rate-secret'
+    const secret = 'sk-rate-secret' // gitleaks:allow (dummy value of a sanitization test)
     const err = formatApiError(429, `Rate exceeded for ${secret}`, secret)
     assert.ok(!err.message.includes(secret))
     assert.ok(err.message.includes('***'))
@@ -53,7 +53,7 @@ describe('formatApiError - 500+ Server Errors', () => {
   })
 
   it('sanitizes token from response', () => {
-    const secret = 'sk-srv-secret'
+    const secret = 'sk-srv-secret' // gitleaks:allow (dummy value of a sanitization test)
     const err = formatApiError(502, `Gateway error with ${secret}`, secret)
     assert.ok(!err.message.includes(secret))
     assert.ok(err.message.includes('***'))
