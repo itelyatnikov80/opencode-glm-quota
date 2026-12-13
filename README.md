@@ -20,6 +20,7 @@ OpenCode plugin to query Z.ai GLM Coding Plan usage statistics: quota windows, m
 | Keys in the report | The first key found | Every stored key, with a per-key summary |
 | Plan model | Token-based plans (`TOKENS_LIMIT`), assumed allowance of 40,000,000 tokens | Whatever the plan reports: credits-based (`CREDIT_LIMIT`) and legacy token-based plans render the same way, nothing is assumed |
 | API rejections | Empty "No data available" tables | The API error is shown, in the row of the key it belongs to |
+| Dependencies | `@opencode-ai/plugin`, `baseline-browser-mapping`, … | `jsonc-parser` is the only runtime dependency; the plugin SDK is supplied by OpenCode |
 
 ## Features
 
@@ -242,6 +243,7 @@ Tests never read your real credentials: they point the plugin at temporary store
 ```
 src/
   index.ts              # Plugin definition, report rendering, per-key summary
+  plugin-sdk.ts         # Local stand-in for the three members of the plugin SDK in use
   api/
     client.ts           # HTTPS client: timeout, HTTP and envelope errors
     endpoints.ts        # Monitoring endpoints per platform
@@ -261,9 +263,22 @@ bin/
 tests/                          # functional, module, error-handling and integration tests
 docs/fork.ru.md                 # Detailed documentation of this fork (Russian)
 .gitleaks.toml                  # Secret scanning rules
+tsconfig.sdk.json               # Type-check of src/ against the real plugin SDK (CI)
 ```
 
 For coding conventions see [AGENTS.md](AGENTS.md).
+
+### Dependencies
+
+| Package | Kind | Used for |
+|---------|------|----------|
+| `jsonc-parser` | runtime | Reads the commented OpenCode config in `bin/install.js`. The only runtime dependency |
+| `typescript`, `tsx` | development | Build; test runner |
+| `eslint`, `@typescript-eslint/eslint-plugin`, `@typescript-eslint/parser` | development | Lint |
+| `c8` | development | Test coverage |
+| `@types/node` | development | Node.js types |
+
+**The plugin SDK is not a dependency.** OpenCode supplies `@opencode/plugin` whenever it loads a plugin, so an installed copy would only bring the SDK's dependency tree into the repository. `src/plugin-sdk.ts` declares the three members this plugin uses (`Plugin.define`, `ctx.tool.transform`, `editor.add`); `tsconfig.json` maps the specifier to that file for the build and the tests. The compiled `dist/index.js` keeps the bare import that OpenCode resolves. CI type-checks `src/` against the real package with `tsconfig.sdk.json`, so drift between the stand-in and the SDK fails the build.
 
 ### Secret scan locally
 
@@ -287,7 +302,7 @@ If a test needs an intentional fake value, add `// gitleaks:allow` at the end of
 | CodeQL | GitHub code scanning default setup | Static analysis of the JavaScript/TypeScript code |
 | CI | CI | Lint, build and tests on Node 18, 20 and 22 |
 
-**Known alerts.** All dependency alerts that can be closed without a breaking upgrade are closed. What remains needs either Node.js 20/22 (`minimatch` 11, `tar` 8) or the toolchain majors (`eslint` 10, `c8` 12) that do not build yet; see [CHANGELOG.md](CHANGELOG.md) and [docs/fork.ru.md](docs/fork.ru.md).
+**Known alerts.** What remains is `minimatch` below 11 and the `glob` 7 and 10 copies required by `eslint` 8 and `c8` 10; they close with the `eslint` 10 and `c8` 12 upgrades. See [CHANGELOG.md](CHANGELOG.md) and [docs/fork.ru.md](docs/fork.ru.md).
 
 ## Contributing
 

@@ -74,7 +74,9 @@ jobs:
 
   validate-docs:
     if: github.repository == 'guyinwonder168/opencode-glm-quota'
-    name: Validate Documentation
+    # Distinct from the same job of ci.yml: GitHub tells required status checks
+    # apart by job name only.
+    name: Validate Documentation (SonarCloud)
     runs-on: ubuntu-latest
 
     steps:

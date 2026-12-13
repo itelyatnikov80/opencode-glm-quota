@@ -23,9 +23,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - A key the API rejects with HTTP 200 and `success: false` (for example code `1000`, "身份验证失败") is reported as `API Returned Error` instead of empty "No data available" tables. With several keys the error is shown in that key's row and the other keys are still reported.
 - A limit type the plugin does not know is shown with its raw values instead of being dropped from the per-key summary.
 
+### Removed
+- `baseline-browser-mapping`, a development dependency that nothing used.
+- `@opencode/plugin` as a dependency. OpenCode supplies the SDK whenever it loads a plugin, so the installed copy only brought its dependency tree into the repository: 222 packages of the lockfile, among them the 22 open `tar` advisories. The three SDK members the plugin uses are declared in `src/plugin-sdk.ts`, and CI type-checks the source against the real package (`tsconfig.sdk.json`). The only runtime dependency left is `jsonc-parser`, used by `bin/install.js`.
+
 ### Security
 - Dependencies brought to patched versions: `@opencode/plugin` 2.5.1 (it brings `cross-spawn` 7.1.2, which closes the critical alert), `tar` 7.5.24, `ws` 8.23.2, `js-yaml` 4.3.3, `brace-expansion` 2.1.8 and `glob` 13.0.7 under `@opencode/util`; `baseline-browser-mapping` 2.11.44, `tsx` 4.23.16 and `@types/node` 26.6.12.
-- Known alerts that cannot be closed while Node.js 18 and 20 stay supported: `tar` below 8 (22 advisories: `tar` 8 requires Node.js 22 and `pacote` still requires `tar` 7), `minimatch` below 11 (requires Node.js 20), and the `glob` 7 and 10 copies required by `eslint` 8 and `c8` 10. Closing them needs the toolchain upgrades (`eslint` 10, `typescript-eslint` 8, `c8` 12) that currently fail the build.
+- Known alerts that remain: `minimatch` below 11 (2 alerts; `minimatch` 11 requires Node.js 20) and the `glob` 7 and 10 copies required by `eslint` 8 and `c8` 10. Closing them needs the toolchain upgrades (`eslint` 10, `c8` 12) that did not build on the setup of the previous commits.
 
 ## [1.8.1] - 2026-07-12
 
