@@ -62,7 +62,9 @@ npm run build      # compiles TypeScript to dist/
 }
 ```
 
-OpenCode reloads plugins when the config file changes (`/reload` forces a full reload).
+Instead of pointing at `dist/`, copy the build to a stable directory, for example `~/.config/opencode/plugins/opencode-glm-quota/` (`cp -R dist/. <directory>/`), and list that directory: a directory whose root holds `index.js` is loaded the same way.
+
+After you change the `plugins` entry, run `/reload`. OpenCode applies configuration changes live, but a plugin that was already loaded stays active in running sessions until they are reloaded.
 
 ### Option 2: npm (upstream package, V1 only)
 

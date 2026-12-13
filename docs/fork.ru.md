@@ -58,6 +58,7 @@ zai-org/zai-coding-plugins  ── адаптация ──▶  guyinwonder168/
 | Сводка по ключам, `allKeys`, независимый от плана вывод, обработка `success: false` | ветка `feat/per-key-usage` | `21ed834` |
 | `Secret Scan`, `.gitleaks.toml`, `dependabot.yml`, guard для upstream-only jobs | ветка `chore/ci-security` | PR #5 |
 | Документация, метаданные пакета | ветка `docs/fork` | этот файл |
+| Зависимости: удалены неиспользуемые, SDK плагина больше не зависимость, инструментарий обновлён до версий без уязвимостей | PR #23, #24 | [раздел 7](#7-безопасность-репозитория) |
 
 ## 3. Установка и подключение
 
@@ -89,9 +90,11 @@ npm run build      # компилирует TypeScript в dist/
 }
 ```
 
-По [документации OpenCode](https://opencode.ai/docs/build/plugins) каталог без `package.json` загружается по файлу `index.js` в корне, а запись в `plugins` может быть путём. Изменения конфигурации подхватываются без перезапуска; `/reload` принудительно перезагружает всё.
+По [документации OpenCode](https://opencode.ai/docs/build/plugins) каталог без `package.json` загружается по файлу `index.js` в корне, а запись в `plugins` может быть путём. Поэтому вместо пути к `dist/` можно скопировать сборку в постоянное место, например `~/.config/opencode/plugins/opencode-glm-quota/` (`cp -R dist/. <каталог>/`), и указать этот каталог.
 
-> **Не проверялось:** загрузка каталога `dist/` в работающем OpenCode V2. Механизм тот же, что у одиночного файла-плагина (`index.js` в каталоге, указанном путём в `plugins`), который так загружается. `dist/index.js` кроме `@opencode/plugin` ничего не импортирует, а эту зависимость подменяет сам OpenCode.
+**После смены записи в `plugins` выполните `/reload`.** OpenCode подхватывает изменения конфигурации без перезапуска, но уже загруженный плагин остаётся активным в открытых сессиях, пока они не перезагружены. Проверено 13.12.2026: после замены пути в конфиге сервис загрузил новый плагин и оставил прежний — `GET /api/plugin` показывал оба с `id: glm-quota`, а инструмент в уже открытой сессии продолжал отвечать прежней версией.
+
+Загрузка каталога со сборкой проверена в работающем OpenCode V2 13.12.2026: `GET /api/plugin` перечисляет его как локальный плагин (`plugins/opencode-glm-quota`), ошибок загрузки в журнале нет. `dist/index.js` кроме `@opencode/plugin` ничего не импортирует, а этот модуль предоставляет сам OpenCode.
 
 ### Удаление (установка из исходников)
 
@@ -252,6 +255,7 @@ ENV        ─┘   (уникальные ключи)    (ключи опраш�
 | Dependabot version updates | [`.github/dependabot.yml`](../.github/dependabot.yml) | Еженедельные PR с обновлениями npm и GitHub Actions |
 | CodeQL | Code scanning (default setup) | Статический анализ JavaScript/TypeScript |
 | **Secret Scan** | [`.github/workflows/secrets.yml`](../.github/workflows/secrets.yml) | Проверка каждого pull request и push в `main` |
+| Ruleset для `main` | Настройки репозитория → Rules | Слияние в `main` возможно только при зелёных `Secret Scan`, `Build & Test` (Node 20, 22, 24) и `Validate Documentation`. Исключений нет: владелец не может обойти правило (проверено 13.12.2026 на заведомо красном PR) |
 
 ### Secret Scan
 
