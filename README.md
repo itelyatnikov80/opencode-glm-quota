@@ -21,6 +21,7 @@ OpenCode plugin to query Z.ai GLM Coding Plan usage statistics: quota windows, m
 | Plan model | Token-based plans (`TOKENS_LIMIT`), assumed allowance of 40,000,000 tokens | Whatever the plan reports: credits-based (`CREDIT_LIMIT`) and legacy token-based plans render the same way, nothing is assumed |
 | API rejections | Empty "No data available" tables | The API error is shown, in the row of the key it belongs to |
 | Dependencies | `@opencode-ai/plugin`, `baseline-browser-mapping`, … | `jsonc-parser` is the only runtime dependency; the plugin SDK is supplied by OpenCode |
+| Development toolchain | ESLint 8, `@typescript-eslint` 6, `c8` 10, Node.js 18 | ESLint 10, `typescript-eslint` 8, `c8` 12; Node.js 20.19 or newer to build and test |
 
 ## Features
 
@@ -38,7 +39,7 @@ OpenCode plugin to query Z.ai GLM Coding Plan usage statistics: quota windows, m
 ### Requirements
 
 - OpenCode V2.
-- Node.js 18 or newer (CI tests 18, 20 and 22).
+- Node.js 20.19 or newer to build and test. The lint and coverage tools (`eslint` 10, `c8` 12) need it; CI tests Node 20, 22 and 24. The plugin itself runs inside OpenCode, and `bin/install.js` works on older Node.js versions.
 - The `sqlite3` command-line tool to read the OpenCode v2 credential store. macOS ships it; on Linux install the `sqlite3` package. Without it the plugin silently falls back to `auth.json` and environment variables.
 
 ### Option 1: build from this repository
@@ -274,7 +275,7 @@ For coding conventions see [AGENTS.md](AGENTS.md).
 |---------|------|----------|
 | `jsonc-parser` | runtime | Reads the commented OpenCode config in `bin/install.js`. The only runtime dependency |
 | `typescript`, `tsx` | development | Build; test runner |
-| `eslint`, `@typescript-eslint/eslint-plugin`, `@typescript-eslint/parser` | development | Lint |
+| `eslint`, `@eslint/js`, `typescript-eslint` | development | Lint (ESLint 10, flat config in `eslint.config.js`) |
 | `c8` | development | Test coverage |
 | `@types/node` | development | Node.js types |
 
@@ -302,7 +303,7 @@ If a test needs an intentional fake value, add `// gitleaks:allow` at the end of
 | CodeQL | GitHub code scanning default setup | Static analysis of the JavaScript/TypeScript code |
 | CI | CI | Lint, build and tests on Node 18, 20 and 22 |
 
-**Known alerts.** What remains is `minimatch` below 11 and the `glob` 7 and 10 copies required by `eslint` 8 and `c8` 10; they close with the `eslint` 10 and `c8` 12 upgrades. See [CHANGELOG.md](CHANGELOG.md) and [docs/fork.ru.md](docs/fork.ru.md).
+**Known alerts.** None is open (checked on 2026-12-13). Two transitive packages are held by `overrides` in `package.json`, because the lint and coverage tools declare ranges that still carry advisories: `minimatch` 11 and `glob` 14 (the latter for `c8`; its coverage report was verified to be identical with `glob` 13 and 14). Details: [CHANGELOG.md](CHANGELOG.md) and [docs/fork.ru.md](docs/fork.ru.md).
 
 ## Contributing
 
