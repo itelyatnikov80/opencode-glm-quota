@@ -40,7 +40,7 @@ OpenCode plugin to query Z.ai GLM Coding Plan usage statistics: quota windows, m
 
 - OpenCode V2.
 - Node.js 20.19 or newer to build and test. The lint and coverage tools (`eslint` 10, `c8` 12) need it; CI tests Node 20, 22 and 24. The plugin itself runs inside OpenCode, and `bin/install.js` works on older Node.js versions.
-- The `sqlite3` command-line tool to read the OpenCode v2 credential store. macOS ships it; on Linux install the `sqlite3` package. Without it the plugin silently falls back to `auth.json` and environment variables.
+- No `sqlite3` command-line tool: inside OpenCode the plugin reads the v2 credential store through the runtime's built-in `bun:sqlite`. The `sqlite3` CLI is only the fallback outside OpenCode (tests, other runtimes).
 
 ### Option 1: build from this repository
 
@@ -224,7 +224,7 @@ The platform is detected from the provider ID the key is stored under:
 
 Keys are collected in this order; the first one is the key OpenCode is using and gets the full report:
 
-1. **OpenCode v2 credential store** - SQLite `~/.local/share/opencode/opencode.db`, table `credential`, read with the `sqlite3` CLI in read-only mode. Rows are taken active first, then most recently updated; the active flag is kept and shown in the report. `XDG_DATA_HOME` is respected.
+1. **OpenCode v2 credential store** - SQLite `~/.local/share/opencode/opencode.db`, table `credential`, read in read-only mode (`bun:sqlite` inside OpenCode, the `sqlite3` CLI elsewhere). Rows are taken active first, then most recently updated; the active flag is kept and shown in the report. `XDG_DATA_HOME` is respected.
 2. **OpenCode v1 `auth.json`** - `~/.local/share/opencode/auth.json`, plus the legacy `%LOCALAPPDATA%\opencode\auth.json` on Windows.
 3. **Environment variables** - `ZAI_API_KEY`, `ZHIPU_API_KEY` or `ZHIPUAI_API_KEY` (development and tests only).
 

@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - **Usage per API key** - Every key stored for the Z.AI / Zhipu providers is queried (OpenCode v2 `opencode.db`, then v1 `auth.json`, then environment variables; a key stored in several places is listed once). With two or more keys the report starts with a "Usage by API Key" table: one row per key with its label, active/inactive status, plan, one column per quota window the API reports, and 24h tokens and calls.
 - `allKeys` input of the `glm_quota` tool - adds a full report for every stored key instead of only the active one.
 - Keys that share a label are numbered in the report so the rows stay distinguishable.
+- The OpenCode v2 credential store is read through `bun:sqlite` inside OpenCode, so the `sqlite3` CLI no longer has to be installed. The CLI stays as the fallback outside OpenCode (tests, other runtimes).
 
 ### Changed
 - Ported to the OpenCode V2 plugin API (`Plugin.define`); credentials are read from the OpenCode v2 SQLite store first (see "Credential Priority" in the README).

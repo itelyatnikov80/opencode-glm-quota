@@ -483,7 +483,7 @@ function createCredentialError(): string {
   return createMarkdownError('Credentials Not Found', {}, 'Please authenticate first.', [
     'Run `/connect` command in OpenCode TUI.',
     'Select "Z.AI Coding Plan", "Z.AI", or "Zhipu".',
-    'OpenCode v2 keeps keys in `~/.local/share/opencode/opencode.db` (table `credential`) — check there is an active Z.AI row and that the `sqlite3` CLI is available.',
+    'OpenCode v2 keeps keys in `~/.local/share/opencode/opencode.db` (table `credential`) — check there is a Z.AI row.',
     'For development/testing, set `ZAI_API_KEY` or `ZHIPU_API_KEY`.'
   ]);
 }
