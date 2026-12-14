@@ -112,95 +112,85 @@ Fixes #456
 
 ### Code Style Guidelines
 
-Follow these conventions from [AGENTS.md](AGENTS.md):
+Follow the conventions in [AGENTS.md](AGENTS.md).
 
-**TypeScript Configuration:**
+**TypeScript:**
+
 - Target: ES2022
 - Module: NodeNext
 - Strict mode enabled
 - Always use type annotations for function returns
 
 **Naming Conventions:**
+
 - **Constants**: `UPPER_SNAKE_CASE`
 - **Functions**: `camelCase`
 - **Types/Interfaces**: `PascalCase`
 
 **Import Order:**
-1. Core Node.js modules (`fs`, `path`, `os`, `https`)
-2. Third-party imports (`@opencode-ai/plugin`)
-3. Local imports
-4. Type imports (use `import type` where possible)
+
+1. Node.js built-ins, if any
+2. Local modules in path order, each with its `.js` extension; use `import type` where only a type is needed
 
 ```typescript
 // ✅ Correct
-import * as fs from "fs"
-import * as path from "path"
-import { type Plugin, tool } from "@opencode-ai/plugin"
+import * as fs from 'node:fs'
+import { PLATFORM_BY_PROVIDER } from './api.js'
+import type { Platform } from './api.js'
 ```
 
 **Error Handling:**
-- Always wrap file operations in try-catch blocks
-- Use `null` returns for optional values, not errors
-- Include fallback mechanisms
-- Return user-friendly error messages
+
+- A failure the user should see is a `UsageError` (`src/errors.ts`): it carries a title, details and steps, and both reports can print it
+- Reading a missing or malformed value returns `undefined` and never throws (`src/values.ts`)
+- Keep a failing endpoint apart from the data of the other endpoints
 
 **API & HTTP Requests:**
-- Use native `https` module (no fetch for Node.js compatibility)
+
+- One GET per endpoint through `fetch`, with a timeout (`src/api.ts`)
 - **CRITICAL**: Do NOT use "Bearer" prefix in Authorization header
-- Always validate response status code before processing
+- Validate the status code and the `success` field of the response envelope before processing
 - URL-encode query parameters using `encodeURIComponent()`
 
 ### Testing Guidelines
 
-**Test Categories:**
-
-1. **Functional tests** - Pure functions (formatDateTime, getTimeWindow, processQuotaLimit, createProgressBar)
-2. **Module tests** - With mocks (getCredentials, platform mapping, makeRequest)
-3. **Integration tests** - End-to-end credential → API → output flow
-4. **Error handling tests** - Network, auth, API, parse errors
-5. **Security tests** - Token masking, file permission validation, error sanitization
+Write the test first, then the code (see "Tests first" in [AGENTS.md](AGENTS.md)).
 
 **Testing Commands:**
 
 ```bash
 # Run all tests
-npm run test
+npm test
 
-# Run specific test file
-npm run test -- path/to/test.test.ts
-
-# Watch mode during development
-npm run test -- --watch
+# Run one test file
+npx tsx --test tests/report.test.ts
 
 # Run tests with coverage
-npm run test -- --experimental-test-coverage
+npm run test:coverage
 ```
 
 **Test Structure:**
 
 ```
 tests/
-├── functional/              # Pure function tests
-│   ├── date-formatter.test.ts
-│   └── progress-bar.test.ts
-├── module/                 # Side effect tests with mocks
-│   ├── credential-discovery.test.ts
-│   └── platform-mapping.test.ts
-├── integration/            # End-to-end pipeline tests
-│   └── full-query-pipeline.test.ts
-├── error-handling/        # Error handling tests
-│   ├── network-errors.test.ts
-│   └── auth-errors.test.ts
-└── security/             # Security-focused tests
-    └── token-masking.test.ts
+├── api.test.ts            # getJson and the platforms: headers, envelope errors, timeouts
+├── credentials.test.ts    # listCredentials: the three sources, their order, duplicates
+├── errors.test.ts         # UsageError as Markdown and as text, sanitizing
+├── plugin.test.ts         # the glm_quota tool through a plugin context
+├── quota.test.ts          # the model: parsing, a failure on one endpoint
+├── report.test.ts         # Markdown report, text report, footer meter
+├── release-notes.test.ts  # scripts/release-notes.mjs
+└── helpers/               # isolated stores, a stub for fetch
 ```
 
-**Testing Best Practices:**
-- Write tests in TypeScript with `.test.ts` extension
-- Use Node.js built-in test runner (`node --test`)
-- Mock file system and HTTP requests in tests
+**Testing Rules:**
+
+- Write tests in TypeScript with a `.test.ts` extension, one file per source file
+- Use the Node.js built-in test runner (`node:test`) through `tsx`
+- Tests never read the developer's credentials and never use the network: `tests/helpers/stores.ts` points the plugin at temporary stores and `tests/helpers/fetch-stub.ts` replaces `fetch`
 - Test error paths (missing credentials, API failures, timeout, parse errors)
-- **No retry logic tests** - Plugin uses fail-fast philosophy
+- **No retry logic tests** - the plugin fails fast
+- `src/tui.ts` has no test file: its modules exist only inside OpenCode
 
 ## Documentation Guidelines
 
@@ -307,7 +297,7 @@ const result = doSomething();
 ### Pull Request Process
 
 1. **Update documentation** - Update README, CHANGELOG.md, or inline comments
-2. **Add tests** - Ensure tests pass (85% coverage threshold)
+2. **Add tests** - Ensure the tests pass
 3. **Run linter** - Ensure code passes linting (`npm run lint`)
 4. **Build** - Ensure project builds successfully (`npm run build`)
 5. **Create PR** - Submit pull request to `main` branch

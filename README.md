@@ -4,9 +4,9 @@
 [![Secret Scan](https://github.com/itelyatnikov80/opencode-glm-quota/actions/workflows/secrets.yml/badge.svg)](https://github.com/itelyatnikov80/opencode-glm-quota/actions/workflows/secrets.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-OpenCode plugin to query Z.ai GLM Coding Plan usage statistics: quota windows, model usage and MCP tool usage, for every API key stored in OpenCode.
+OpenCode plugin for the Z.ai GLM Coding Plan: a credit meter in the terminal footers, a `/zai-limits` dialog and the `glm_quota` tool, with the usage of every API key stored in OpenCode. Neither the meter nor the dialog calls a model.
 
-> **Requires OpenCode V2.** The plugin uses the V2 plugin API (`Plugin.define`). V1 plugin implementations do not load in OpenCode V2.
+> **Requires OpenCode V2.** The plugin is a plain V2 plugin object (`{ id, setup }`). V1 plugin implementations do not load in OpenCode V2.
 
 > [!NOTE]
 > **This is a fork** of [guyinwonder168/opencode-glm-quota](https://github.com/guyinwonder168/opencode-glm-quota) (MIT), maintained by [itelyatnikov80](https://github.com/itelyatnikov80). The original work and its authors are credited under [License](#license) and [Acknowledgments](#acknowledgments). Everything that differs from the upstream repository is described here and in detail, in Russian, in [docs/fork.ru.md](docs/fork.ru.md).
@@ -15,31 +15,34 @@ OpenCode plugin to query Z.ai GLM Coding Plan usage statistics: quota windows, m
 
 | | Upstream `main` (1.8.1) | This fork |
 |---|---|---|
-| Plugin API | OpenCode V1 (`@opencode-ai/plugin`) | OpenCode V2 (`Plugin.define`, tool registered with `ctx.tool.transform`) |
+| Plugin API | OpenCode V1 (`@opencode-ai/plugin`) | OpenCode V2: a plain `{ id, setup }` object, the tool registered with `ctx.tool.transform` |
+| Terminal UI | Markdown command, run through an agent (a model call per report) | A credit meter in the footers and a `/zai-limits` dialog; no agent, no model call |
 | Credentials | `auth.json`, environment variables | OpenCode v2 SQLite store (`opencode.db`) first, then `auth.json`, then environment variables |
 | Keys in the report | The first key found | Every stored key, with a per-key summary |
 | Plan model | Token-based plans (`TOKENS_LIMIT`), assumed allowance of 40,000,000 tokens | Whatever the plan reports: credits-based (`CREDIT_LIMIT`) and legacy token-based plans render the same way, nothing is assumed |
 | API rejections | Empty "No data available" tables | The API error is shown, in the row of the key it belongs to |
-| Dependencies | `@opencode-ai/plugin`, `baseline-browser-mapping`, … | `jsonc-parser` is the only runtime dependency; the plugin SDK is supplied by OpenCode |
+| Dependencies | `@opencode-ai/plugin`, `baseline-browser-mapping`, … | None at runtime: OpenCode supplies the plugin SDK and the UI runtime |
 | Development toolchain | ESLint 8, `@typescript-eslint` 6, `c8` 10, Node.js 18 | ESLint 10, `typescript-eslint` 8, `c8` 12; Node.js 20.19 or newer to build and test |
 
 ## Features
 
 - 🔑 **Usage per API key** - every key stored in OpenCode is queried. With two or more keys the report starts with a summary table: one row per key with its label, active/inactive status, plan, one column per quota window, and 24h tokens and calls.
-- 📊 **Quota windows as the plan defines them** - windows are named by their length (`5h Window`, `Weekly Window`) and usage is shown as `used / allowance (share)` in the plan's own unit, so credits-based and token-based plans read the same.
-- 🤖 Model usage statistics for a 24-hour rolling window, with an optional per-model breakdown.
+- 📉 **Credit meter in the terminal** - the bottom line shows the share used in the plan's windows and the time left until each starts over, refreshed every two minutes.
+- 🪟 **`/zai-limits` dialog** - the whole report in a scrollable dialog; `r` refreshes it, `esc` closes it.
+- 📊 **Quota windows as the plan defines them** - windows are named by their length (`5h`, `Weekly`, `MCP (1 Month)`) and usage is shown as `used / allowance unit (share)`, so credits-based and token-based plans read the same.
+- 🤖 Model usage of the last 24 hours, total and per model.
 - 🔧 MCP tool usage (web search, web reader, Zread) and the monthly MCP allowance when the plan has one.
 - 🌍 Supports both Global (api.z.ai) and CN (open.bigmodel.cn) platforms.
 - 🔐 Automatic credential discovery; a key stored in several places is listed once.
 - ⏰ Reset countdown with the local clock time (`3h 42m (18:15)`).
-- ⚡ Fail-fast error handling (no retry logic - you decide when to retry). A key the API rejects is reported in its own row and does not hide the other keys.
+- ⚡ Fail-fast error handling (no retry logic - you decide when to retry). Each endpoint either delivers its data or fails on its own: a key the API rejects is reported in its own row and does not hide the other keys.
 
 ## Installation
 
 ### Requirements
 
 - OpenCode V2.
-- Node.js 20.19 or newer to build and test. The lint and coverage tools (`eslint` 10, `c8` 12) need it; CI tests Node 20, 22 and 24. The plugin itself runs inside OpenCode, and `bin/install.js` works on older Node.js versions.
+- Node.js 20.19 or newer to build and test. The lint and coverage tools (`eslint` 10, `c8` 12) need it; CI tests Node 20, 22 and 24. The plugin itself runs inside OpenCode.
 - No `sqlite3` command-line tool: inside OpenCode the plugin reads the v2 credential store through the runtime's built-in `bun:sqlite`. The `sqlite3` CLI is only the fallback outside OpenCode (tests, other runtimes).
 
 ### Option 1: build from this repository
@@ -49,35 +52,29 @@ The npm package `opencode-glm-quota` is published by the upstream project and st
 ```bash
 git clone https://github.com/itelyatnikov80/opencode-glm-quota.git
 cd opencode-glm-quota
-npm install        # dependencies only: nothing touches your OpenCode configuration
-npm run build      # compiles TypeScript to dist/
+npm install             # development dependencies only; nothing runs after the install
+npm run build           # compiles TypeScript to dist/
 mkdir -p ~/.config/opencode/plugins/opencode-glm-quota
-cp -R dist/. ~/.config/opencode/plugins/opencode-glm-quota/
+cp package.json ~/.config/opencode/plugins/opencode-glm-quota/
+cp -R dist ~/.config/opencode/plugins/opencode-glm-quota/
 ```
 
-**Every directory with an `index.js` under `~/.config/opencode/plugins/` is loaded automatically**, so no `plugins` entry is needed, and listing the same directory again does not load it twice. Pointing `plugins` at the `dist` directory works as well:
+Then point OpenCode at that folder. `package.json` belongs in it: OpenCode loads the terminal part through its `./tui` export.
 
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["/absolute/path/to/opencode-glm-quota/dist"]
+  "plugins": ["/Users/you/.config/opencode/plugins/opencode-glm-quota"]
 }
 ```
 
-**The `/glm_quota` command.** To get the command, the skill and the agent, copy the three integration files (without them the tool still works through agents and in Code Mode):
+**Coming from an earlier version of this fork?** Delete the files it copied into `~/.config/opencode`: `command/glm_quota.md`, `agents/glm-quota-exec.md` and `skills/glm-quota/`. The Markdown command `/glm_quota` sent every report through an agent; `/zai-limits` is a command of the terminal UI and needs no files.
 
-```bash
-mkdir -p ~/.config/opencode/command ~/.config/opencode/skills/glm-quota ~/.config/opencode/agents
-cp integration/command/glm_quota.md      ~/.config/opencode/command/
-cp integration/skills/glm-quota/SKILL.md ~/.config/opencode/skills/glm-quota/
-cp integration/agents/glm-quota-exec.md  ~/.config/opencode/agents/
-```
+Keep one copy of the plugin: two copies give two plugins with the same `id`, and running sessions keep answering with the previous one. If an earlier version lives in `~/.config/opencode/plugins/`, move it elsewhere. After you change the `plugins` entry, run `/reload`: OpenCode applies configuration changes live, but a plugin that was already loaded stays active in running sessions until they are reloaded.
 
-Keep one copy of the plugin in that directory: two copies give two plugins with the same `id`, and running sessions keep answering with the previous one. If an earlier version of this plugin lives there, move it elsewhere; the directory is watched, so no reload is needed for that. After you change the `plugins` entry, run `/reload`: OpenCode applies configuration changes live, but a plugin that was already loaded stays active in running sessions until they are reloaded.
+There is no installer: nothing is copied into your configuration and nothing runs at `npm install`.
 
-`bin/install.js` is no longer started by `npm install` (it used to run through `postinstall`). It copies the integration files, but also writes the **package name** `opencode-glm-quota` into `plugins`, and that name resolves to the upstream npm package, which is V1-only. Run it only on purpose: `node bin/install.js --force`.
-
-Observed with OpenCode 2.1.2.
+Observed with OpenCode 2.1.2 and 2.5.1.
 
 ### Option 2: npm (upstream package, V1 only)
 
@@ -90,30 +87,34 @@ This installs the upstream 1.x plugin. It does not load in OpenCode V2.
 
 ### Uninstall (source install)
 
-Remove the `plugins` entry from `~/.config/opencode/opencode.json(c)` and delete the copied files: `~/.config/opencode/command/glm_quota.md`, `~/.config/opencode/skills/glm-quota/` and `~/.config/opencode/agents/glm-quota-exec.md`.
+Remove the `plugins` entry from `~/.config/opencode/opencode.json(c)` and delete the plugin folder. If an earlier version left them, also delete `~/.config/opencode/command/glm_quota.md`, `~/.config/opencode/skills/glm-quota/` and `~/.config/opencode/agents/glm-quota-exec.md`.
 
 ## Quick Start
 
-Authenticate once with `/connect` in OpenCode (choose "Z.AI Coding Plan", "Z.AI" or "Zhipu"), then run:
-
-```bash
-/glm_quota
-```
-
-The plugin finds the stored keys by itself and prints the report.
+Authenticate once with `/connect` in OpenCode (choose "Z.AI Coding Plan", "Z.AI" or "Zhipu"). The meter appears in the bottom line by itself, `/zai-limits` opens the report, and agents can ask the `glm_quota` tool.
 
 ## Usage
 
-The `/glm_quota` command calls the `glm_quota` tool without arguments. The tool (also available to agents and in Code Mode) accepts two optional flags:
+### Terminal UI
 
-| Input | Default | Effect |
-|-------|---------|--------|
-| `detailed` | `false` | Adds a per-model token breakdown to the "Model Usage" table |
-| `allKeys` | `false` | Adds a full report for every stored key, not only the active one |
+OpenCode loads the terminal part of the plugin next to the tool, through the `./tui` export of `package.json`. It needs no files in your configuration.
+
+- **Credit meter.** The bottom line of the home screen, and the footer of the prompt inside a session, show one line for the key OpenCode is using:
+
+  ```
+  Z.ai 5h 26.3% (1h 57m) | Weekly 66.0% (4h 47m)
+  ```
+
+  Each window the plan reports appears with the share used and the time left until it starts over. The line reads `Z.ai full` while nothing is used, and `Z.ai ⚠️ <error>` when the usage could not be read. Its colour follows what is left of the first window: green above 30 %, yellow above 10 %, red after that, in the colours of the OpenCode theme. The usage is read again every two minutes; the countdowns move every minute.
+- **`/zai-limits`.** Opens the report of every stored key in a scrollable dialog (arrow keys, PgUp and PgDn). `r` reads the usage again, `esc` closes the dialog. The command is in the list of slash commands; it is not in the command palette.
+
+### The `glm_quota` tool
+
+The tool takes no input. Agents and Code Mode receive the Markdown report shown below; the dialog prints the same report as plain text.
 
 ### Output example
 
-Two keys are stored. The active one is on a credits-based plan; the other one is rejected by the API.
+Two keys are stored. The active one is on a credits-based plan; the other one is rejected by the API. Numbers are illustrative.
 
 ```markdown
 ### 📊 Z.ai GLM Coding Plan — Max
@@ -125,48 +126,58 @@ Two keys are stored. The active one is on a credits-based plan; the other one is
 ##### 🔑 Usage by API Key (2 keys)
 
 | Key | Status | Plan | 5h | Weekly | Tokens (24h) | Calls (24h) |
-|---|------|----|--|------|------------|-----------|
+|---|---|---|---|---|---|---|
 | Work key | active | Max | 14.5% | 12.3% | 12,500,000 | 1,234 |
 | Old key | inactive | ⚠️ API Returned Error | — | — | — | — |
 
 ##### 🪙 Quota Limits
 
-| Window | Usage | Progress | Resets In |
-|--------|------:|----------|-----------|
-| ⏱️ 5h Window | 4,050 / 28,000 (14.5%) | `██░░░░░░░░░░` | 3h 42m (18:15) |
-| 📅 Weekly Window | 17,200 / 140,000 (12.3%) | `█░░░░░░░░░░░` | 3d 12h (Sat 15:10) |
-
-##### 📊 Quota Usage
-
-| Metric | Value |
-|--------|------:|
-| 💰 **Used (5h)** | **4,050 / 28,000** |
-| 🔌 **MCP Used** | — |
+| Window | Used | Resets In |
+|---|---|---|
+| ⏱️ 5h | 4,050 / 28,000 credits (14.5%) | 3h 42m (18:15) |
+| 📅 Weekly | 17,200 / 140,000 credits (12.3%) | 3d 12h (Sat 15:10) |
 
 ##### 🤖 Model Usage (24h)
 
-| Metric | Value |
-|--------|------:|
-| 🔢 Total Tokens (24h) | 12,500,000 |
-| 📞 Total Calls (24h) | 1,234 |
+| Model | Tokens | Calls |
+|---|---|---|
+| Total | 12,500,000 | 1,234 |
+| GLM-5.4 | 12,300,000 | — |
+| GLM-5.3-Flash | 200,000 | — |
 
 ##### 🛠️ Tool Usage (24h)
 
 | Tool | Count |
-|------|------:|
-| 🔍 Network Searches | 0 |
+|---|---|
+| Network Searches | 0 |
+| Web Reads | 0 |
+| ZRead Calls | 0 |
+
+#### 🔑 Old key (inactive, opencode.db)
+
+### ⚠️ API Returned Error
+
+- **Code**: 1000
+- **Msg**: 身份验证失败。
+
+The Z.ai monitoring API rejected the request.
+
+**How to fix:**
+1. Run `/connect` to re-authenticate.
+2. Check if your subscription has expired.
 ```
 
-With a single stored key there is no summary table and the report is just the active key's part. Numbers in this example are illustrative.
+With a single stored key there is no summary table and the report is just that key's part.
 
 ### How the report is built
 
 - **Nothing is assumed about the plan.** The plugin does not know plan sizes, tier names or units. It prints what the API returns for the key.
-- **Windows** come from `unit` and `number` of each limit: `unit: 3` is hours (`5h Window`), `unit: 6` is weeks (`Weekly Window`), `TIME_LIMIT` is the monthly MCP pool. Any other code is shown with its raw values (`usage(unit=2, number=30)`) rather than dropped.
-- **Usage** is `currentValue / usage`. The used share is computed from these amounts; the API's own `percentage` is only used when amounts are missing, because it is a floored integer.
+- **Windows** come from `unit` and `number` of each limit: `unit: 3` is hours (`5h`), `unit: 6` is weeks (`Weekly`), `TIME_LIMIT` is the monthly MCP pool (`MCP (1 Month)`). Any other code is shown with its raw values (`usage(unit=2, number=30)`) rather than dropped.
+- **Usage** is `currentValue / usage`, in the unit named after the limit type (credits, tokens, calls). The used share is computed from these amounts; the API's own `percentage` is only used when amounts are missing, because it is a floored integer.
 - **Token totals stand on their own.** On a credits-based plan the allowance is in credits, so a token count is never divided by it.
 - **`level`** (Lite, Pro, Max, …) is printed as the API reports it.
 - The "MCP Tool Breakdown" table appears only when the plan has a monthly MCP allowance.
+- Every key gets its own part. A failure is printed once per key, in that key's part, and never instead of the other keys.
 
 ### Authentication
 
@@ -179,7 +190,7 @@ export ZHIPU_API_KEY="your-api-key"        # CN platform (open.bigmodel.cn)
 
 ### Error handling
 
-The plugin fails fast: no retries. An API rejection is rendered as a Markdown error block with the code and message of the response, for example `API Returned Error`, `- **Code**: 1000`. With several keys the error goes to the row of that key and the other keys are still reported.
+The plugin fails fast: no retries. An API rejection is rendered as an error block with the code and message of the response, for example `API Returned Error`, `- **Code**: 1000`. The three endpoints of a key are asked at the same time, and each one either delivers its data or fails on its own, so a timeout on one endpoint costs only that table.
 
 ## API Reference
 
@@ -233,7 +244,7 @@ The platform is detected from the provider ID the key is stored under:
 
 ### Credential sources
 
-Keys are collected in this order; the first one is the key OpenCode is using and gets the full report:
+Keys are collected in this order. Every key found goes into the report; the first one is the key OpenCode is using and feeds the meter:
 
 1. **OpenCode v2 credential store** - SQLite `~/.local/share/opencode/opencode.db`, table `credential`, read in read-only mode (`bun:sqlite` inside OpenCode, the `sqlite3` CLI elsewhere). Rows are taken active first, then most recently updated; the active flag is kept and shown in the report. `XDG_DATA_HOME` is respected.
 2. **OpenCode v1 `auth.json`** - `~/.local/share/opencode/auth.json`, plus the legacy `%LOCALAPPDATA%\opencode\auth.json` on Windows.
@@ -244,46 +255,40 @@ A key that appears in several sources is listed once, from the first source. Key
 ## Development
 
 ```bash
-npm install          # dependencies only; nothing touches your OpenCode configuration
-npm run build        # compile TypeScript to dist/
-npm run lint         # eslint src/
-npm test             # all tests (node:test through tsx)
+npm install             # development dependencies only
+npm run build           # compile TypeScript to dist/
+npm run lint            # eslint src/
+npm test                # all tests (node:test through tsx)
 npm run test:coverage
-npx tsx --test tests/integration/per-key-usage.test.ts   # one file
+npx tsx --test tests/report.test.ts     # one file
+npm run check:sdk       # type-check src/ against the real plugin SDK and UI packages
 ```
 
+`check:sdk` installs `@opencode/plugin`, `@opencode/theme`, `solid-js` and `@opentui/solid` without saving them, so `package-lock.json` stays untouched; run `npm ci` afterwards to drop them again.
+
 Tests never read your real credentials: they point the plugin at temporary stores. Tests that need the `sqlite3` CLI are skipped where it is missing.
+
+The terminal part cannot run outside OpenCode (its runtime modules come from the host), so it is checked by the build, by the type-check against the real packages and by hand in the terminal UI: build, point `plugins` at a folder with `package.json` and `dist/`, run `/reload`, then look at the bottom line and at `/zai-limits`.
 
 ### Project structure
 
 ```
 src/
-  index.ts              # Plugin definition and the tool executor
-  quota.ts              # The model: API responses are parsed here, once, into a typed snapshot
-  report.ts             # The Markdown report, a pure function of that snapshot
-  plugin-sdk.ts         # Local stand-in for the three members of the plugin SDK in use
-  api/
-    client.ts           # HTTPS client: timeout, UTF-8 decoding, HTTP and envelope errors
-    endpoints.ts        # Monitoring endpoints per platform
-    platforms.ts        # Provider ID -> platform
-  utils/
-    credentials.ts      # Credential discovery (opencode.db -> auth.json -> env), listCredentials()
-    auth-path.ts        # Candidate paths of auth.json
-    countdown.ts        # Reset countdown and local clock time
-    time-window.ts      # 24-hour rolling window
-    token-limits.ts     # Window label helper
-    progress-bar.ts, markdown-constants.ts, error-formatter.ts, date-formatter.ts
-  types/bun-sqlite.d.ts # The part of bun:sqlite the credential reader uses
-integration/
-  command/glm_quota.md          # /glm_quota slash command
-  agents/glm-quota-exec.md      # Minimal executor agent
-  skills/glm-quota/SKILL.md     # Skill description
-bin/
-  install.js                    # Copies integration files, updates the OpenCode config
-tests/                          # functional, module, error-handling and integration tests
-docs/fork.ru.md                 # Detailed documentation of this fork (Russian)
-.gitleaks.toml                  # Secret scanning rules
-tsconfig.sdk.json               # Type-check of src/ against the real plugin SDK (CI)
+  index.ts        # The plugin and the glm_quota tool
+  quota.ts        # The model: API responses are parsed here, once, into a typed snapshot (KeyUsage)
+  report.ts       # The Markdown report, the text report of the dialog and the footer meter
+  tui.ts          # The terminal part: the meter in the footers and the /zai-limits dialog
+  credentials.ts  # The stored keys (opencode.db -> auth.json -> environment)
+  api.ts          # The usage monitoring API: one GET per endpoint, every failure a UsageError
+  errors.ts       # UsageError: a failure in a form both reports can print
+  values.ts       # Reading values out of untyped JSON without throwing
+  types/          # Local declarations of the SDK members in use (no runtime role)
+tests/            # node:test files, one per source file, and their helpers
+scripts/
+  release-notes.mjs  # Entry of the CHANGELOG section as release notes
+docs/fork.ru.md   # Detailed documentation of this fork (Russian)
+.gitleaks.toml    # Secret scanning rules
+tsconfig.sdk.json # Type-check of src/ against the real plugin SDK (CI: npm run check:sdk)
 ```
 
 For coding conventions see [AGENTS.md](AGENTS.md).
@@ -292,13 +297,14 @@ For coding conventions see [AGENTS.md](AGENTS.md).
 
 | Package | Kind | Used for |
 |---------|------|----------|
-| `jsonc-parser` | runtime | Reads the commented OpenCode config in `bin/install.js`. The only runtime dependency |
 | `typescript`, `tsx` | development | Build; test runner |
 | `eslint`, `@eslint/js`, `typescript-eslint` | development | Lint (ESLint 10, flat config in `eslint.config.js`) |
 | `c8` | development | Test coverage |
 | `@types/node` | development | Node.js types |
 
-**The plugin SDK is not a dependency.** OpenCode supplies `@opencode/plugin` whenever it loads a plugin, so an installed copy would only bring the SDK's dependency tree into the repository. `src/plugin-sdk.ts` declares the three members this plugin uses (`Plugin.define`, `ctx.tool.transform`, `editor.add`); `tsconfig.json` maps the specifier to that file for the build and the tests. The compiled `dist/index.js` keeps the bare import that OpenCode resolves. CI type-checks `src/` against the real package with `tsconfig.sdk.json`, so drift between the stand-in and the SDK fails the build.
+The plugin has no runtime dependency.
+
+**The plugin SDK is not a dependency either.** OpenCode supplies `@opencode/plugin` whenever it loads a plugin, so an installed copy would only bring the SDK's dependency tree into this repository. `src/types/` declares the members this plugin uses; `tsconfig.json` maps the specifiers to those files for the build and the tests, and the compiled files keep the bare imports that OpenCode resolves. `npm run check:sdk` (CI) type-checks `src/` against the real packages, so drift between the declarations and the SDK fails the build.
 
 ### Secret scan locally
 
@@ -320,9 +326,9 @@ If a test needs an intentional fake value, add `// gitleaks:allow` at the end of
 | Dependabot alerts, malware alerts, security updates | GitHub settings | Vulnerability and malware advisories for dependencies; automatic fix pull requests |
 | Dependabot version updates | `.github/dependabot.yml` | Weekly pull requests for npm and GitHub Actions updates |
 | CodeQL | GitHub code scanning default setup | Static analysis of the JavaScript/TypeScript code |
-| CI | CI | Lint, build and tests on Node 18, 20 and 22 |
+| CI | CI | Lint, build and tests on Node 20, 22 and 24, and a type-check of `src/` against the real plugin SDK |
 
-**Known alerts.** None is open (checked on 2026-12-13). Two transitive packages are held by `overrides` in `package.json`, because the lint and coverage tools declare ranges that still carry advisories: `minimatch` 11 and `glob` 14 (the latter for `c8`; its coverage report was verified to be identical with `glob` 13 and 14). Details: [CHANGELOG.md](CHANGELOG.md) and [docs/fork.ru.md](docs/fork.ru.md).
+**Known alerts.** None is open (checked on 2026-12-14). Two transitive packages are held by `overrides` in `package.json`, because the lint and coverage tools declare ranges that still carry advisories: `minimatch` 11 and `glob` 14 (the latter for `c8`; its coverage report was verified to be identical with `glob` 13 and 14). Details: [CHANGELOG.md](CHANGELOG.md) and [docs/fork.ru.md](docs/fork.ru.md).
 
 ## Contributing
 
