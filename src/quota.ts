@@ -1,283 +1,231 @@
 /**
  * Quota model.
  *
- * The API responses are parsed here, once, into a typed snapshot (`KeyUsage`).
- * The report and the status line read the same snapshot; nothing downstream
+ * The API answers are parsed here, once, into a typed snapshot (`KeyUsage`).
+ * The reports and the footer meter read that snapshot; nothing downstream
  * touches the raw responses.
  *
  * Plan-agnostic by design:
  * - Windows and their lengths come from the response (`unit`/`number`); usage
  *   is "used / allowance" in whatever unit the plan uses.
- * - Legacy token-based plans (TOKENS_LIMIT) and credits-based plans
- *   (CREDIT_LIMIT) are handled alike. Nothing is divided by an assumed size.
+ * - Credits-based plans (`CREDIT_LIMIT`) and legacy token plans (`TOKENS_LIMIT`)
+ *   are handled alike. Nothing is divided by an assumed size.
  * - A limit type this module does not know is kept as it is, never dropped.
  */
+import { getJson, ORIGINS } from './api.js'
+import type { Credentials } from './credentials.js'
+import { toUsageError, UsageError } from './errors.js'
+import { isRecord, numberOr } from './values.js'
 
-import { getEndpoints } from './api/endpoints.js';
-import { queryEndpoint } from './api/client.js';
-import { getTimeWindow, getTimeWindowQueryParams } from './utils/time-window.js';
-import type { TimeWindow } from './utils/time-window.js';
-import { getTokenLimitLabel } from './utils/token-limits.js';
-import type { Credentials } from './utils/credentials.js';
+export interface QuotaWindow {
+  /** Built from the response: `5h`, `Weekly`, `MCP (1 Month)`, else the raw codes */
+  name: string
+  /** What `used` and `allowance` count, named after the limit type: credits, tokens, calls */
+  unit: string
+  /** Spent in the window; absent when the response has only `percentage` */
+  used?: number
+  /** What the plan allows in the window */
+  allowance?: number
+  /** The share the API computed, an integer rounded down; read only when the amounts are missing */
+  percentage: number
+  /** When the window starts over, Unix milliseconds; the monthly MCP pool has none */
+  resetsAt?: number
+  /** Of the monthly MCP pool: what each tool used */
+  tools?: { tool: string; usage: number }[]
+}
 
-// ============================================================================
-// CONSTANTS
-// ============================================================================
+export interface QuotaData {
+  /** The plan tier as the API names it: `lite`, `pro`, `max`, … */
+  level?: string
+  windows: QuotaWindow[]
+}
 
-export const MCP_LIMIT_LABEL = 'MCP usage(1 Month)';
-const TOKEN_LIMIT_TYPE = 'TOKENS_LIMIT';
-const CREDIT_LIMIT_TYPE = 'CREDIT_LIMIT';
-export const TIME_LIMIT_TYPE = 'TIME_LIMIT';
+export interface ModelUsage {
+  tokens: number | null
+  calls: number | null
+  /** True when the API total read zero and the per-model tokens were added up instead */
+  tokensFromModels: boolean
+  models: { name: string; tokens: number | null }[]
+}
 
-// Window length codes seen in live responses and in the plan rules
-// (a 5-hour limit and a weekly limit). Other codes are shown with their raw values.
-const HOUR_UNIT = 3;
-const WEEK_UNIT = 6;
-export const WEEKLY_WINDOW = 'Weekly';
-export const MCP_WINDOW = 'MCP (1 Month)';
-
-// ============================================================================
-// TYPES
-// ============================================================================
-
-/**
- * Quota limit item from API response, after normalization
- */
-export interface QuotaLimitItem {
-  type: string;
-  rawType?: string;
-  unit?: number;
-  number?: number;
-  percentage: number;
-  currentValue?: number;
-  total?: number;
-  remaining?: number;
-  usageDetails?: unknown;
-  nextResetTime?: number; // Unix timestamp in milliseconds
+export interface ToolUsage {
+  tools: { name: string; count: number | null }[]
 }
 
 /**
- * Processed quota limit response
- */
-export interface ProcessedQuotaLimit {
-  limits?: QuotaLimitItem[];
-  [key: string]: unknown;
-}
-
-/**
- * Everything learned about one API key in one run
+ * Everything learned about one key in one run. Each endpoint either delivered
+ * its data or failed; one failure never hides the data of the others.
  */
 export interface KeyUsage {
-  credentials: Credentials;
-  startTime: string;
-  endTime: string;
-  quotaData: ProcessedQuotaLimit | null;
-  modelData: Record<string, unknown> | null;
-  toolData: Record<string, unknown> | null;
-  /** Markdown error of the first endpoint that failed for this key */
-  error: string | null;
+  credentials: Credentials
+  /** Start and end of the 24 hours the usage endpoints were asked about, `yyyy-MM-dd HH:mm:ss` */
+  period: [string, string]
+  quota: QuotaData | UsageError
+  models: ModelUsage | UsageError
+  tools: ToolUsage | UsageError
 }
 
-/**
- * 24h totals of the model-usage response
- */
-export interface ModelUsageTotals {
-  tokens: number | null;
-  calls: number | null;
-  /** True when the API total read zero and the per-model tokens were added up instead */
-  tokensFromModels: boolean;
+const USAGE_PATH = '/api/monitor/usage'
+const MCP_WINDOW = 'MCP (1 Month)'
+const WEEKLY_WINDOW = 'Weekly'
+// Window length codes seen in live responses. Other codes are shown with their raw values.
+const HOUR_UNIT = 3
+const WEEK_UNIT = 6
+
+const UNIT_BY_TYPE: Record<string, string> = { CREDIT_LIMIT: 'credits', TOKENS_LIMIT: 'tokens', TIME_LIMIT: 'calls' }
+
+/** `search-prime`, `web-reader` and `zread` are the MCP tools of the plan; the API names them by code. */
+const TOOL_BY_CODE: Record<string, string> = {
+  'search-prime': 'Network Searches',
+  'web-reader': 'Web Reads',
+  zread: 'ZRead Calls',
+  totalNetworkSearchCount: 'Network Searches',
+  totalWebReadMcpCount: 'Web Reads',
+  totalZreadMcpCount: 'ZRead Calls'
 }
 
 // ============================================================================
 // VALUES
 // ============================================================================
 
-export function asNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+/** The used share of a window: exact from the absolute amounts, else the rounded integer of the API. */
+export function usedShare(window: QuotaWindow): number {
+  const { used, allowance, percentage } = window
+  return used !== undefined && allowance !== undefined && allowance > 0 ? (used / allowance) * 100 : percentage
+}
+
+/** The monthly MCP pool is the one window that is not a usage window. */
+export function isMcpWindow(window: QuotaWindow): boolean {
+  return window.name === MCP_WINDOW
+}
+
+/** The failure of an endpoint result, or undefined when it delivered data. */
+export function failureOf(result: unknown): UsageError | undefined {
+  return result instanceof UsageError ? result : undefined
+}
+
+/** The data of an endpoint result, or undefined when it failed. */
+export function dataOf<T>(result: T | UsageError): T | undefined {
+  return result instanceof UsageError ? undefined : (result as T)
+}
+
+/**
+ * The 24 hours that end with the current hour, the way the usage endpoints
+ * take them: yesterday at the current hour to the end of the current hour.
+ * @param now - Current time
+ * @returns Start and end as `yyyy-MM-dd HH:mm:ss`, and the encoded query string
+ */
+export function reportPeriod(now = new Date()): { start: string; end: string; query: string } {
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  const stamp = (date: Date): string =>
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  const start = stamp(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, now.getHours(), 0, 0, 0))
+  const end = stamp(new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), 59, 59, 59))
+  return { start, end, query: `startTime=${encodeURIComponent(start)}&endTime=${encodeURIComponent(end)}` }
 }
 
 // ============================================================================
-// RESPONSE PROCESSING
+// RESPONSES
 // ============================================================================
 
-/**
- * Normalize every limit of a quota response.
- *
- * Known usage windows (TOKENS_LIMIT / CREDIT_LIMIT) and the monthly MCP pool
- * (TIME_LIMIT) get a stable `type`; any other type is kept as it is so a new
- * plan's limits are still rendered. Absolute amounts are copied under their
- * report names (`usage` is the allowance, `currentValue` the spend).
- * @param data - Raw API response
- * @returns Processed response with normalized limits
- */
-export function processQuotaLimit(data: unknown): ProcessedQuotaLimit {
-  const result = { ...(data as Record<string, unknown>) } as ProcessedQuotaLimit;
-  if (!Array.isArray(result.limits)) {
-    return result;
-  }
-  const amount = (value: unknown): number | undefined => asNumber(value) ?? undefined;
-  result.limits = result.limits.map((item) => {
-    if (typeof item !== 'object' || item === null) {
-      return item;
-    }
-    const limit = item as unknown as Record<string, unknown>;
-    const usageWindow = limit.type === TOKEN_LIMIT_TYPE || limit.type === CREDIT_LIMIT_TYPE;
-    const mcpWindow = limit.type === TIME_LIMIT_TYPE;
-    return {
-      type: usageWindow ? getTokenLimitLabel(limit) : mcpWindow ? MCP_LIMIT_LABEL : String(limit.type ?? 'Unknown'),
-      rawType: typeof limit.type === 'string' ? limit.type : undefined,
-      unit: amount(limit.unit),
-      number: amount(limit.number),
-      percentage: amount(limit.percentage) ?? 0,
-      currentValue: amount(limit.currentValue),
-      total: amount(limit.usage),
-      remaining: amount(limit.remaining),
-      nextResetTime: amount(limit.nextResetTime),
-      usageDetails: Array.isArray(limit.usageDetails) ? limit.usageDetails : undefined
-    };
-  });
-  return result;
+/** The name of a window from its codes: hours and weeks are decoded, anything else keeps the raw values. */
+function windowName(limit: Record<string, unknown>): string {
+  const { unit, number } = limit
+  if (limit.type === 'TIME_LIMIT') return MCP_WINDOW
+  if (unit === HOUR_UNIT && typeof number === 'number') return `${number}h`
+  if (unit === WEEK_UNIT && (number === undefined || number === 1)) return WEEKLY_WINDOW
+  if (typeof unit === 'number' && typeof number === 'number') return `usage(unit=${unit}, number=${number})`
+  return String(limit.type ?? 'Unknown')
 }
 
-export function isMcpWindow(limit: QuotaLimitItem): boolean {
-  return limit.rawType === TIME_LIMIT_TYPE || limit.type === MCP_LIMIT_LABEL;
+function parseWindow(limit: Record<string, unknown>): QuotaWindow {
+  const name = windowName(limit)
+  const type = String(limit.type ?? 'Unknown')
+  const used = numberOr(limit.currentValue)
+  const allowance = numberOr(limit.usage)
+  const resetsAt = numberOr(limit.nextResetTime)
+  const tools = Array.isArray(limit.usageDetails) ? limit.usageDetails.filter(isRecord) : undefined
+  return {
+    name,
+    unit: UNIT_BY_TYPE[type] ?? type,
+    percentage: numberOr(limit.percentage) ?? 0,
+    ...(used !== undefined && { used }),
+    ...(allowance !== undefined && { allowance }),
+    ...(resetsAt !== undefined && { resetsAt }),
+    ...(tools && { tools: tools.map((detail) => ({ tool: TOOL_BY_CODE[String(detail.modelCode)] ?? String(detail.modelCode), usage: numberOr(detail.usage) ?? 0 })) })
+  }
 }
 
-/**
- * Short name of a limit's window, built from the response so it fits any plan.
- * Hours and weeks are decoded; anything else keeps its raw codes.
- */
-export function getWindowName(limit: QuotaLimitItem): string {
-  if (isMcpWindow(limit)) {
-    return MCP_WINDOW;
+function parseQuota(data: unknown): QuotaData {
+  const quota: Record<string, unknown> = isRecord(data) ? data : {}
+  return {
+    level: typeof quota.level === 'string' ? quota.level : undefined,
+    windows: Array.isArray(quota.limits) ? quota.limits.filter(isRecord).map(parseWindow) : []
   }
-  if (limit.unit === HOUR_UNIT && typeof limit.number === 'number') {
-    return `${limit.number}h`;
-  }
-  if (limit.unit === WEEK_UNIT && (limit.number === undefined || limit.number === 1)) {
-    return WEEKLY_WINDOW;
-  }
-  if (typeof limit.unit === 'number' && typeof limit.number === 'number') {
-    return `usage(unit=${limit.unit}, number=${limit.number})`;
-  }
-  return limit.type || 'Unknown';
 }
 
-/**
- * The limits of a key, in the order the API lists them; empty without data.
- */
-export function getLimits(usage: Pick<KeyUsage, 'quotaData'>): QuotaLimitItem[] {
-  return usage.quotaData?.limits ?? [];
+function totalUsageOf(data: unknown): Record<string, unknown> {
+  return isRecord(data) && isRecord(data.totalUsage) ? data.totalUsage : {}
 }
 
-/**
- * The limit of a given window name, or undefined when the key has no such window.
- */
-export function findLimit(usage: Pick<KeyUsage, 'quotaData'>, windowName: string): QuotaLimitItem | undefined {
-  return getLimits(usage).find((limit) => getWindowName(limit) === windowName);
+function parseModels(data: unknown): ModelUsage {
+  const usage = totalUsageOf(data)
+  const models = Array.isArray(usage.modelSummaryList)
+    ? usage.modelSummaryList.filter(isRecord).map((model) => ({ name: String(model.modelName ?? 'Unknown'), tokens: numberOr(model.totalTokens) ?? null }))
+    : []
+  const tokens = numberOr(usage.totalTokensUsage) ?? null
+  const calls = numberOr(usage.totalModelCallCount) ?? null
+  // The API total can read zero while the models carry tokens: their sum is the total then.
+  const sum = models.reduce((total, model) => total + (model.tokens ?? 0), 0)
+  return tokens === 0 && sum > 0 ? { tokens: sum, calls, tokensFromModels: true, models } : { tokens, calls, tokensFromModels: false, models }
 }
 
-/**
- * The short usage window of a plan: the first one that is not the MCP pool.
- */
-export function getCurrentWindowLimit(usage: Pick<KeyUsage, 'quotaData'>): QuotaLimitItem | undefined {
-  return getLimits(usage).find((limit) => !isMcpWindow(limit));
-}
-
-/**
- * Share of a window that is used. Exact when the response carries absolute
- * amounts (the API's own `percentage` is a floored integer), else that integer.
- */
-export function getUsedPercentage(limit: QuotaLimitItem): number {
-  if (typeof limit.currentValue === 'number' && typeof limit.total === 'number' && limit.total > 0) {
-    return (limit.currentValue / limit.total) * 100;
-  }
-  return typeof limit.percentage === 'number' ? limit.percentage : 0;
-}
-
-/**
- * 24h tokens and calls of the model-usage response.
- *
- * When the API total for tokens reads zero while the per-model list carries
- * tokens, the per-model tokens are added up instead, and `tokensFromModels`
- * says so.
- */
-export function readModelUsageTotals(modelData: Record<string, unknown> | null): ModelUsageTotals {
-  const totalUsage = modelData?.totalUsage as Record<string, unknown> | undefined;
-  const tokens = asNumber(totalUsage?.totalTokensUsage);
-  const calls = asNumber(totalUsage?.totalModelCallCount);
-  if (tokens !== null && tokens > 0) {
-    return { tokens, calls, tokensFromModels: false };
-  }
-  if (Array.isArray(totalUsage?.modelSummaryList)) {
-    const sum = (totalUsage.modelSummaryList as Record<string, unknown>[])
-      .map((model) => asNumber(model.totalTokens) ?? 0)
-      .reduce((total, value) => total + value, 0);
-    if (sum > 0) {
-      return { tokens: sum, calls, tokensFromModels: true };
-    }
-  }
-  return { tokens, calls, tokensFromModels: false };
-}
-
-/**
- * True when every endpoint failed for a key, so there is nothing to tabulate.
- */
-export function isTotalFailure(usage: KeyUsage): boolean {
-  return usage.error !== null && !usage.quotaData && !usage.modelData && !usage.toolData;
+function parseTools(data: unknown): ToolUsage {
+  const usage = totalUsageOf(data)
+  return { tools: ['totalNetworkSearchCount', 'totalWebReadMcpCount', 'totalZreadMcpCount'].map((counter) => ({ name: TOOL_BY_CODE[counter], count: numberOr(usage[counter]) ?? null })) }
 }
 
 // ============================================================================
 // QUERYING
 // ============================================================================
 
+/** Runs one request and keeps its failure apart from the results of the others. */
+async function settle<T>(request: Promise<T>): Promise<T | UsageError> {
+  try {
+    return await request
+  } catch (error) {
+    return toUsageError(error)
+  }
+}
+
 /**
  * Query the three usage endpoints with one key.
- * A failing endpoint must not hide the others: its error is remembered for the
- * per-key summary and the missing data renders as absent.
- * @param credentials - API credentials
- * @param timeWindow - Report period shared by all keys
- * @param queryParams - Encoded `startTime`/`endTime` for the usage endpoints
+ * @param credentials - The key and the platform it belongs to
+ * @param now - End of the 24 hours asked about
  * @returns Everything learned about the key
  */
-export async function queryKeyUsage(
-  credentials: Credentials,
-  timeWindow: TimeWindow = getTimeWindow(),
-  queryParams: string = getTimeWindowQueryParams()
-): Promise<KeyUsage> {
-  const endpoints = getEndpoints(credentials.platform);
-  let error: string | null = null;
-  const captureError = (cause: unknown): null => {
-    error ??= cause instanceof Error ? cause.message : String(cause);
-    return null;
-  };
+export async function queryKeyUsage(credentials: Credentials, now = new Date()): Promise<KeyUsage> {
+  const period = reportPeriod(now)
+  const url = (endpoint: string, query = ''): string => `${ORIGINS[credentials.platform]}${USAGE_PATH}/${endpoint}${query ? `?${query}` : ''}`
+  const get = (endpoint: string, query = ''): Promise<unknown> => getJson(url(endpoint, query), credentials.token)
 
-  const [quotaResponse, modelResponse, toolResponse] = await Promise.all([
-    queryEndpoint(endpoints, credentials.token, 'quotaLimit').catch(captureError),
-    queryEndpoint(endpoints, credentials.token, 'modelUsage', queryParams).catch(captureError),
-    queryEndpoint(endpoints, credentials.token, 'toolUsage', queryParams).catch(captureError)
-  ]);
+  const [quota, models, tools] = await Promise.all([
+    settle(get('quota/limit').then(parseQuota)),
+    settle(get('model-usage', period.query).then(parseModels)),
+    settle(get('tool-usage', period.query).then(parseTools))
+  ])
 
-  return {
-    credentials,
-    startTime: timeWindow.startTime,
-    endTime: timeWindow.endTime,
-    quotaData: quotaResponse ? processQuotaLimit(quotaResponse.data) : null,
-    modelData: modelResponse ? ((modelResponse.data || modelResponse) as Record<string, unknown>) : null,
-    toolData: toolResponse ? ((toolResponse.data || toolResponse) as Record<string, unknown>) : null,
-    error
-  };
+  return { credentials, period: [period.start, period.end], quota, models, tools }
 }
 
 /**
  * Query every key at the same time over one shared period: the result waits
  * for the slowest key, not for the sum of them. The order of `credentials` is
  * kept whatever the order of the answers was.
- * @param credentials - Keys to query, the current key first
+ * @param credentials - Keys to query, the key in use first
+ * @param now - End of the 24 hours asked about
  * @returns One snapshot per key, same order as `credentials`
  */
-export async function queryAllKeys(credentials: Credentials[]): Promise<KeyUsage[]> {
-  const timeWindow = getTimeWindow();
-  const queryParams = getTimeWindowQueryParams();
-  return Promise.all(credentials.map((credential) => queryKeyUsage(credential, timeWindow, queryParams)));
+export function queryAllKeys(credentials: Credentials[], now = new Date()): Promise<KeyUsage[]> {
+  return Promise.all(credentials.map((credential) => queryKeyUsage(credential, now)))
 }

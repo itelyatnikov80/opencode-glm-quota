@@ -45,16 +45,3 @@ tags = ["password"]
     '''(?i)<[^>]+>''',
     '''\$\{[^}]*\}''',
   ]
-
-# ---------------------------------------------------------------------------
-# Known test fixtures
-# ---------------------------------------------------------------------------
-
-# Self-signed "CN=localhost" key: the local HTTPS server used by
-# tests/module/http-client.test.ts. It is throwaway by construction.
-[[rules]]
-id = "private-key"
-
-  [[rules.allowlists]]
-  description = "Throwaway key of the local HTTPS test server"
-  paths = ['''(^|/)tests/fixtures/test-key\.pem$''']

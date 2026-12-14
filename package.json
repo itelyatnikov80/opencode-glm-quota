@@ -1,19 +1,15 @@
 {
   "name": "opencode-glm-quota",
-  "version": "2.0.0",
+  "version": "2.1.0",
+  "description": "OpenCode plugin for the Z.ai GLM Coding Plan: a credit meter in the terminal footers, a /zai-limits dialog and the glm_quota tool, for every API key stored in OpenCode",
   "type": "module",
-  "description": "OpenCode plugin to query Z.ai GLM Coding Plan usage statistics including quota limits, model usage, and MCP tool usage",
   "main": "dist/index.js",
-  "types": "dist/index.d.ts",
-  "bin": {
-    "opencode-glm-quota": "./bin/install.js"
+  "exports": {
+    ".": "./dist/index.js",
+    "./tui": "./dist/tui.js"
   },
   "files": [
-    "dist",
-    "integration",
-    "bin",
-    "README.md",
-    "LICENSE"
+    "dist"
   ],
   "scripts": {
     "build": "tsc",
@@ -21,7 +17,8 @@
     "prepublishOnly": "npm run clean && npm run build",
     "test": "tsx --test $(find tests -name '*.test.ts' -type f)",
     "test:coverage": "c8 --reporter=lcov --reporter=text -- npm test",
-    "lint": "eslint src/"
+    "lint": "eslint src/",
+    "check:sdk": "npm install --no-save --ignore-scripts @opencode/plugin@^2.5.1 @opencode/theme@^2.5.1 solid-js @opentui/solid && tsc --project tsconfig.sdk.json"
   },
   "keywords": [
     "opencode",
@@ -46,9 +43,6 @@
     "url": "https://github.com/itelyatnikov80/opencode-glm-quota/issues"
   },
   "homepage": "https://github.com/itelyatnikov80/opencode-glm-quota#readme",
-  "dependencies": {
-    "jsonc-parser": "^3.2.0"
-  },
   "overrides": {
     "minimatch": "^11.0.13",
     "glob": "^14.0.9"

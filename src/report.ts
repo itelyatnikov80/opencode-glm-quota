@@ -1,325 +1,299 @@
 /**
- * Markdown report.
+ * The reports.
  *
- * A pure function of the quota snapshot (`KeyUsage[]` from quota.ts): no I/O,
- * and `Date.now()` only for the reset countdowns. The same snapshot can feed
- * other presentations (a status line, a dialog) without touching this file.
+ * Pure functions of the quota snapshot (`KeyUsage[]` from quota.ts); the only
+ * outside input is the current time, for the reset countdowns. Every key's
+ * part is built once as blocks (a table or a failure) and then printed as
+ * Markdown for the `glm_quota` tool or as plain text for the terminal dialog.
+ * `footerMeter` is the one line the terminal footers show.
  */
+import { platformName } from './api.js'
+import type { Credentials } from './credentials.js'
+import { UsageError } from './errors.js'
+import { dataOf, failureOf, isMcpWindow, usedShare } from './quota.js'
+import type { KeyUsage, QuotaWindow } from './quota.js'
 
-import { getPlatformName } from './api/platforms.js';
-import {
-  asNumber,
-  getCurrentWindowLimit,
-  getLimits,
-  getUsedPercentage,
-  getWindowName,
-  isMcpWindow,
-  isTotalFailure,
-  readModelUsageTotals
-} from './quota.js';
-import type { KeyUsage, ModelUsageTotals, ProcessedQuotaLimit, QuotaLimitItem } from './quota.js';
-import type { Credentials } from './utils/credentials.js';
-import { formatCountdown, formatResetClock, minutesUntilReset } from './utils/countdown.js';
-import { createMarkdownError } from './utils/error-formatter.js';
-import {
-  KEY_SECTION_PREFIX,
-  MAIN_TITLE_PREFIX,
-  ROW_EMOJI,
-  SECTION_HEADERS
-} from './utils/markdown-constants.js';
-import { formatPercentage, formatProgressLine } from './utils/progress-bar.js';
+type Tone = 'ok' | 'warn' | 'critical'
+type Table = { heading: string; columns: string[]; rows: string[][] }
+type Block = Table | UsageError
 
-const MAIN_TITLE = '### 📊 Z.ai GLM Coding Plan';
-const WEEKLY_WINDOW_LABEL = 'Weekly Window';
+const MCP_WINDOW = 'MCP (1 Month)'
+const WEEKLY_WINDOW = 'Weekly'
+const DAY_IN_MINUTES = 24 * 60
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 // ============================================================================
 // SMALL PIECES
 // ============================================================================
 
-/**
- * Format number with thousand separators
- */
-function formatNumber(num: number): string {
-  return num.toLocaleString('en-US');
+const formatNumber = (value: number): string => value.toLocaleString('en-US')
+const formatShare = (share: number): string => `${share.toFixed(1)}%`
+const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1).toLowerCase()
+const keyStatus = (credentials: Credentials): string => (credentials.active === false ? 'inactive' : 'active')
+
+/** Whole minutes until a reset time, or null when it is missing or has passed. */
+function minutesUntil(resetTime: number | undefined, now: number): number | null {
+  return typeof resetTime === 'number' && resetTime > now ? Math.floor((resetTime - now) / 60_000) : null
 }
 
-function formatPlanLevel(level: string): string {
-  return level.charAt(0).toUpperCase() + level.slice(1).toLowerCase();
+/** `3h 42m` below a day, `4d 12h` from a day on. */
+function formatCountdown(totalMinutes: number): string {
+  return totalMinutes >= DAY_IN_MINUTES
+    ? `${Math.floor(totalMinutes / 1440)}d ${Math.floor((totalMinutes % 1440) / 60)}h`
+    : `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`
 }
 
-function formatResetCell(resetTime: number | undefined): string {
-  const minutes = minutesUntilReset(resetTime);
-  if (minutes === null) {
-    return '—';
-  }
-  // Countdown, then the local clock time (Issue #34: show actual clock time)
-  const clock = formatResetClock(resetTime as number);
-  return minutes >= 24 * 60
-    ? `${formatCountdown(minutes)} (${clock.day} ${clock.clock})`
-    : `${formatCountdown(minutes)} (${clock.clock})`;
+/** The local clock time of a reset, with the weekday from a day on: `Sat 15:10`. */
+function formatClock(resetTime: number, minutes: number): string {
+  const date = new Date(resetTime)
+  const clock = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  return minutes >= DAY_IN_MINUTES ? `${DAY_NAMES[date.getDay()]} ${clock}` : clock
 }
 
-function formatMarkdownTable(headers: string[], separator: string[], rows: string[][]): string {
-  const tableRows = rows.map((row) => `| ${row.join(' | ')} |`);
-  return [`| ${headers.join(' | ')} |`, `|${separator.join('|')}|`, ...tableRows].join('\n');
+/** `7,507 / 28,000 credits (26.8%)`, or the share alone when the response has no amounts. */
+function formatUsed(window: QuotaWindow): string {
+  const share = formatShare(usedShare(window))
+  return window.used !== undefined && window.allowance !== undefined
+    ? `${formatNumber(window.used)} / ${formatNumber(window.allowance)} ${window.unit} (${share})`
+    : share
 }
 
-function formatQuotaWindowLabel(limit: QuotaLimitItem): string {
-  const name = getWindowName(limit);
-  if (name === 'MCP (1 Month)') {
-    return `${ROW_EMOJI.MCP} ${name}`;
-  }
-  if (name === 'Weekly') {
-    return `${ROW_EMOJI.WEEKLY} ${WEEKLY_WINDOW_LABEL}`;
-  }
-  if (/^\d+h$/.test(name)) {
-    return `${ROW_EMOJI.TOKEN} ${name} Window`;
-  }
-  return name;
-}
-
-/**
- * "used / allowance (share)" in the plan's own unit, or just the share when
- * the response has no absolute amounts.
- */
-function formatUsageCell(limit: QuotaLimitItem): string {
-  const percentage = formatPercentage(getUsedPercentage(limit));
-  return typeof limit.currentValue === 'number' && typeof limit.total === 'number'
-    ? `${formatNumber(limit.currentValue)} / ${formatNumber(limit.total)} (${percentage})`
-    : percentage;
-}
-
-function formatAmount(limit: QuotaLimitItem | undefined): string {
-  return typeof limit?.currentValue === 'number' && typeof limit.total === 'number'
-    ? `**${formatNumber(limit.currentValue)} / ${formatNumber(limit.total)}**`
-    : '—';
-}
-
-function formatKeyStatus(credentials: Credentials): string {
-  return credentials.active === false ? 'inactive' : 'active';
-}
-
-/** Title line of a Markdown error block, without the "### ⚠️ " prefix. */
-function formatErrorTitle(error: string): string {
-  return error.split('\n')[0].replace(/^### ⚠️ /, '');
+/** `3h 42m (18:15)`, `4d 12h (Sat 15:10)`, or `—` without a reset time. */
+function formatReset(window: QuotaWindow): string {
+  const minutes = minutesUntil(window.resetsAt, Date.now())
+  return minutes === null ? '—' : `${formatCountdown(minutes)} (${formatClock(window.resetsAt as number, minutes)})`
 }
 
 /** Keep rows distinguishable when several keys carry the same label. */
 function uniqueLabels(labels: string[]): string[] {
-  const seen = new Map<string, number>();
+  const seen = new Map<string, number>()
   return labels.map((label) => {
-    const count = (seen.get(label) ?? 0) + 1;
-    seen.set(label, count);
-    return count === 1 ? label : `${label} (${count})`;
-  });
+    const count = (seen.get(label) ?? 0) + 1
+    seen.set(label, count)
+    return count === 1 ? label : `${label} (${count})`
+  })
 }
 
 // ============================================================================
-// TABLES OF ONE KEY
+// BLOCKS OF A KEY
 // ============================================================================
 
-function formatQuotaLimitsTable(quotaData: ProcessedQuotaLimit | null): string {
-  const limits = getLimits({ quotaData });
-  const rows = limits.length
-    ? limits.map((limit) => [
-        formatQuotaWindowLabel(limit),
-        formatUsageCell(limit),
-        formatProgressLine(limit.type || 'Unknown', getUsedPercentage(limit)),
-        isMcpWindow(limit) ? '—' : formatResetCell(limit.nextResetTime)
-      ])
-    : [['No quota data available', '—', '—', '—']];
-  return formatMarkdownTable(['Window', 'Usage', 'Progress', 'Resets In'], ['--------', '------:', '----------', '-----------'], rows);
-}
-
-function formatQuotaUsageTable(quotaData: ProcessedQuotaLimit | null): string {
-  const limits = getLimits({ quotaData });
-  // The first usage window is the short one the plan resets every few hours.
-  const current = getCurrentWindowLimit({ quotaData });
-  const currentName = current ? getWindowName(current) : 'current window';
-  return formatMarkdownTable(['Metric', 'Value'], ['--------', '------:'], [
-    [`💰 **Used (${currentName})**`, formatAmount(current)],
-    ['🔌 **MCP Used**', formatAmount(limits.find(isMcpWindow))]
-  ]);
-}
-
-function formatMcpToolLabel(modelCode: string): string {
-  if (modelCode === 'search-prime') {
-    return '🔍 Network Searches';
-  }
-  if (modelCode === 'web-reader') {
-    return '🌐 Web Reads';
-  }
-  if (modelCode === 'zread') {
-    return '📖 ZRead Calls';
-  }
-  return modelCode;
-}
-
-function formatMcpBreakdownTable(quotaData: ProcessedQuotaLimit | null): string {
-  const details = getLimits({ quotaData }).find(isMcpWindow)?.usageDetails;
-  const entries = Array.isArray(details) ? details : [];
-  const rows = entries.length
-    ? entries.map((detail) => {
-        const entry = (detail ?? {}) as Record<string, unknown>;
-        return [formatMcpToolLabel(String(entry.modelCode)), formatNumber(Number(entry.usage))];
-      })
-    : [['No MCP data available', '—']];
-  return formatMarkdownTable(['Tool', 'Count'], ['------', '------:'], rows);
-}
-
-/** Token total, marked when it was added up from the per-model list. */
-function formatTokenTotal(totals: ModelUsageTotals): string {
-  if (totals.tokens === null) {
-    return '—';
-  }
-  return formatNumber(totals.tokens) + (totals.tokensFromModels ? ' (sum over models)' : '');
-}
-
-function formatModelUsageTable(modelData: Record<string, unknown> | null, detailed: boolean): string {
-  const totalUsage = modelData?.totalUsage as Record<string, unknown> | undefined;
-  const totals = readModelUsageTotals(modelData);
-  const rows: string[][] = [];
-  // Token totals stand on their own: the window allowance may be in credits,
-  // so a token count is never presented as a share of it.
-  if (totals.tokens !== null) {
-    rows.push(['🔢 Total Tokens (24h)', formatTokenTotal(totals)]);
-  }
-  if (totals.calls !== null) {
-    rows.push(['📞 Total Calls (24h)', formatNumber(totals.calls)]);
-  }
-  if (detailed && Array.isArray(totalUsage?.modelSummaryList)) {
-    for (const model of totalUsage.modelSummaryList as Record<string, unknown>[]) {
-      const name = typeof model.modelName === 'string' ? model.modelName : 'Unknown';
-      const modelTokens = asNumber(model.totalTokens);
-      rows.push([`🤖 ${name}`, modelTokens === null ? '—' : formatNumber(modelTokens)]);
-    }
-  }
-  return formatMarkdownTable(['Metric', 'Value'], ['--------', '------:'], rows.length > 0 ? rows : [['No model usage data available', '—']]);
-}
-
-function formatToolUsageTable(toolData: Record<string, unknown> | null): string {
-  const totalUsage = toolData?.totalUsage as Record<string, unknown> | undefined;
-  const counts: [string, number | null][] = [
-    ['🔍 Network Searches', asNumber(totalUsage?.totalNetworkSearchCount)],
-    ['🌐 Web Reads', asNumber(totalUsage?.totalWebReadMcpCount)],
-    ['🎭 ZRead Calls', asNumber(totalUsage?.totalZreadMcpCount)]
-  ];
-  const rows = counts
-    .filter(([, count]) => count !== null)
-    .map(([label, count]) => [label, formatNumber(count as number)]);
-  return formatMarkdownTable(['Tool', 'Count'], ['------', '------:'], rows.length > 0 ? rows : [['No tool usage data available', '—']]);
-}
-
-// ============================================================================
-// REPORT
-// ============================================================================
-
-function formatMarkdownHeader(usage: KeyUsage, label: string): string {
-  const level = usage.quotaData?.level;
-  const title = level ? `${MAIN_TITLE_PREFIX}${formatPlanLevel(String(level))}` : MAIN_TITLE;
-  const lines = [
-    title,
-    '',
-    `- **Platform**: ${getPlatformName(usage.credentials.platform)}`,
-    `- **Period**: ${usage.startTime} → ${usage.endTime}`,
-    `- **Key**: ${label} (${usage.credentials.source})`
-  ];
-  return lines.join('\n');
-}
-
-/**
- * One row per key, one column per window any of them reports.
- * @param usages - Usage of every key, in the order they will be listed
- * @param labels - Display labels, same order as `usages`
- */
-function formatKeySummaryTable(usages: KeyUsage[], labels: string[]): string {
-  const windows: string[] = [];
-  for (const usage of usages) {
-    for (const limit of getLimits(usage)) {
-      const name = getWindowName(limit);
-      if (!windows.includes(name)) {
-        windows.push(name);
+/** One row per key and one column per window any of them reports. */
+function summaryTable(usages: KeyUsage[], labels: string[]): Table {
+  const names = [...new Set(usages.flatMap((usage) => dataOf(usage.quota)?.windows.map((window) => window.name) ?? []))]
+  return {
+    heading: `Usage by API Key (${usages.length} keys)`,
+    columns: ['Key', 'Status', 'Plan', ...names, 'Tokens (24h)', 'Calls (24h)'],
+    rows: usages.map((usage, index) => {
+      const quota = dataOf(usage.quota)
+      const quotaFailure = failureOf(usage.quota)
+      const modelFailure = failureOf(usage.models)
+      // The same failure at every endpoint is named once, in the plan column.
+      const modelsFailed = modelFailure !== undefined && modelFailure.title !== quotaFailure?.title
+      const share = (name: string): string => {
+        const window = quota?.windows.find((candidate) => candidate.name === name)
+        return window ? formatShare(usedShare(window)) : '—'
       }
+      return [
+        labels[index],
+        keyStatus(usage.credentials),
+        quotaFailure ? `⚠️ ${quotaFailure.title}` : quota?.level ? capitalize(quota.level) : '—',
+        ...names.map(quotaFailure ? (): string => '—' : share),
+        modelFailure ? (modelsFailed ? `⚠️ ${modelFailure.title}` : '—') : formatCount(usage.models),
+        modelFailure || dataOf(usage.models)?.calls === null ? '—' : formatCount(usage.models, 'calls')
+      ]
+    })
+  }
+}
+
+function formatCount(result: KeyUsage['models'], field: 'tokens' | 'calls' = 'tokens'): string {
+  const value = dataOf(result)?.[field]
+  if (value === undefined || value === null) return '—'
+  return formatNumber(value) + (field === 'tokens' && dataOf(result)?.tokensFromModels ? ' (sum over models)' : '')
+}
+
+/** The part of one key: each failure once, then a table for every endpoint that delivered data. */
+function keyBlocks(usage: KeyUsage): Block[] {
+  const failures = [usage.quota, usage.models, usage.tools]
+    .map(failureOf)
+    .filter(
+      (failure, index, all): failure is UsageError =>
+        failure !== undefined && all.findIndex((other) => other?.title === failure.title && other.message === failure.message) === index
+    )
+  const quota = dataOf(usage.quota)
+  const models = dataOf(usage.models)
+  const tools = dataOf(usage.tools)
+  const blocks: Block[] = [...failures]
+
+  if (quota) {
+    blocks.push({
+      heading: 'Quota Limits',
+      columns: ['Window', 'Used', 'Resets In'],
+      rows: quota.windows.length
+        ? quota.windows.map((window) => [window.name, formatUsed(window), isMcpWindow(window) ? '—' : formatReset(window)])
+        : [['No quota windows reported', '—', '—']]
+    })
+    // The monthly MCP pool is a separate limit that not every plan has.
+    const mcpTools = quota.windows.find(isMcpWindow)?.tools
+    if (mcpTools?.length) {
+      blocks.push({ heading: 'MCP Tool Breakdown', columns: ['Tool', 'Calls'], rows: mcpTools.map(({ tool, usage: used }) => [tool, formatNumber(used)]) })
     }
   }
-
-  const rows = usages.map((usage, index) => {
-    const failure = isTotalFailure(usage) && usage.error !== null ? usage.error : null;
-    const level = usage.quotaData?.level;
-    const totals = readModelUsageTotals(usage.modelData);
-    const cells = windows.map((window) => {
-      const limit = failure ? undefined : getLimits(usage).find((item) => getWindowName(item) === window);
-      return limit ? formatPercentage(getUsedPercentage(limit)) : '—';
-    });
-    return [
-      labels[index],
-      formatKeyStatus(usage.credentials),
-      failure ? `⚠️ ${formatErrorTitle(failure)}` : level ? formatPlanLevel(String(level)) : '—',
-      ...cells,
-      totals.tokens === null ? '—' : formatNumber(totals.tokens),
-      totals.calls === null ? '—' : formatNumber(totals.calls)
-    ];
-  });
-
-  const headers = ['Key', 'Status', 'Plan', ...windows, 'Tokens (24h)', 'Calls (24h)'];
-  return formatMarkdownTable(headers, headers.map((header) => '-'.repeat(header.length)), rows);
+  if (models) {
+    // Token totals stand on their own: the window allowance may be in credits, so a token count is never a share of it.
+    blocks.push({
+      heading: 'Model Usage (24h)',
+      columns: ['Model', 'Tokens', 'Calls'],
+      rows:
+        models.tokens === null && models.calls === null && models.models.length === 0
+          ? [['No model usage data available', '—', '—']]
+          : [
+              ['Total', formatCount(usage.models), formatCount(usage.models, 'calls')],
+              ...models.models.map((model) => [model.name, model.tokens === null ? '—' : formatNumber(model.tokens), '—'])
+            ]
+    })
+  }
+  if (tools) {
+    blocks.push({
+      heading: 'Tool Usage (24h)',
+      columns: ['Tool', 'Count'],
+      rows: tools.tools.some((tool) => tool.count !== null)
+        ? tools.tools.map((tool) => [tool.name, tool.count === null ? '—' : formatNumber(tool.count)])
+        : [['No tool usage data available', '—']]
+    })
+  }
+  return blocks
 }
 
-/** All tables of one key. A key the API rejects gets its error instead. */
-function formatKeyBody(usage: KeyUsage, detailed: boolean): string {
-  if (isTotalFailure(usage) && usage.error !== null) {
-    return usage.error;
-  }
-  const sections = [
-    `${SECTION_HEADERS.QUOTA_LIMITS}\n\n${formatQuotaLimitsTable(usage.quotaData)}`,
-    `${SECTION_HEADERS.QUOTA_USAGE}\n\n${formatQuotaUsageTable(usage.quotaData)}`
-  ];
-  // The monthly MCP pool is a separate limit that not every plan has.
-  if (getLimits(usage).some(isMcpWindow)) {
-    sections.push(`${SECTION_HEADERS.MCP_BREAKDOWN}\n\n${formatMcpBreakdownTable(usage.quotaData)}`);
-  }
-  sections.push(`${SECTION_HEADERS.MODEL_USAGE}\n\n${formatModelUsageTable(usage.modelData, detailed)}`);
-  sections.push(`${SECTION_HEADERS.TOOL_USAGE}\n\n${formatToolUsageTable(usage.toolData)}`);
-  return sections.join('\n\n');
+// ============================================================================
+// MARKDOWN (the glm_quota tool)
+// ============================================================================
+
+const SECTION_EMOJI: Record<string, string> = {
+  'Usage by API Key': '🔑',
+  'Quota Limits': '🪙',
+  'MCP Tool Breakdown': '🔧',
+  'Model Usage (24h)': '🤖',
+  'Tool Usage (24h)': '🛠️'
+}
+const WINDOW_EMOJI: Record<string, string> = { [WEEKLY_WINDOW]: '📅', [MCP_WINDOW]: '🔌' }
+
+/** `⏱️ 5h`, `📅 Weekly`, `🔌 MCP (1 Month)`; a window this plugin does not know keeps its raw name. */
+function windowIcon(name: string): string {
+  const icon = WINDOW_EMOJI[name] ?? (/^\d+h$/.test(name) ? '⏱️' : undefined)
+  return icon ? `${icon} ${name}` : name
+}
+
+/** The Markdown of a table. */
+function markdownTable(table: Table): string {
+  const first = (name: string): string => (table.heading === 'Quota Limits' ? windowIcon(name) : name)
+  const rows = table.rows.map((row) => `| ${[first(row[0]), ...row.slice(1)].join(' | ')} |`)
+  return [
+    `##### ${SECTION_EMOJI[table.heading.replace(/ \(\d+ keys\)/, '')]} ${table.heading}`,
+    '',
+    `| ${table.columns.join(' | ')} |`,
+    `|${table.columns.map(() => '---').join('|')}|`,
+    ...rows
+  ].join('\n')
+}
+
+function markdownHeader(primary: KeyUsage, label: string): string {
+  const level = dataOf(primary.quota)?.level
+  return [
+    `### 📊 Z.ai GLM Coding Plan${level ? ` — ${capitalize(level)}` : ''}`,
+    '',
+    `- **Platform**: ${platformName(primary.credentials.platform)}`,
+    `- **Period**: ${primary.period[0]} → ${primary.period[1]}`,
+    `- **Key**: ${label} (${primary.credentials.source})`
+  ].join('\n')
 }
 
 /**
- * Assemble the report: key summary (several keys only), then the full report of
- * the key OpenCode is using, then — with `allKeys` — one per remaining key.
- * @param usages - Usage of every key, current key first
- * @param detailed - Include a per-model usage breakdown
- * @param allKeys - Include a full report for every key
- * @returns The Markdown report; empty input gives an empty string
+ * The Markdown report: header, key summary (with several keys), then the part
+ * of every key, the key OpenCode is using first.
+ * @param usages - Usage of every key, the key in use first
+ * @returns The report; no keys gives an empty string
  */
-export function formatReport(usages: KeyUsage[], detailed: boolean, allKeys: boolean): string {
-  const [primary, ...others] = usages;
-  if (!primary) {
-    return '';
-  }
-  const labels = uniqueLabels(usages.map((usage) => usage.credentials.label));
-  const parts = [formatMarkdownHeader(primary, labels[0])];
-  if (others.length > 0) {
-    parts.push(`${SECTION_HEADERS.KEY_SUMMARY} (${usages.length} keys)\n\n${formatKeySummaryTable(usages, labels)}`);
-  }
-  parts.push(formatKeyBody(primary, detailed));
-  if (allKeys) {
-    others.forEach((usage, index) => {
-      const heading = `${KEY_SECTION_PREFIX}${labels[index + 1]} (${formatKeyStatus(usage.credentials)}, ${usage.credentials.source})`;
-      parts.push(`${heading}\n\n${formatKeyBody(usage, detailed)}`);
-    });
-  }
-  return parts.join('\n\n');
+export function markdownReport(usages: KeyUsage[]): string {
+  const [primary, ...others] = usages
+  if (!primary) return ''
+  const labels = uniqueLabels(usages.map((usage) => usage.credentials.label))
+  const parts = [markdownHeader(primary, labels[0])]
+  if (others.length > 0) parts.push(markdownTable(summaryTable(usages, labels)))
+  parts.push(...keyBlocks(primary).map(markdownBlock))
+  others.forEach((usage, index) => {
+    parts.push(`#### 🔑 ${labels[index + 1]} (${keyStatus(usage.credentials)}, ${usage.credentials.source})`)
+    parts.push(...keyBlocks(usage).map(markdownBlock))
+  })
+  return parts.join('\n\n')
 }
 
+function markdownBlock(block: Block): string {
+  return block instanceof UsageError ? block.toMarkdown() : markdownTable(block)
+}
+
+// ============================================================================
+// PLAIN TEXT (the terminal dialog)
+// ============================================================================
+
+function textTable(table: Table): string[] {
+  const widths = table.columns.map((column, index) => Math.max(column.length, ...table.rows.map((row) => row[index].length)))
+  const line = (cells: string[]): string => `  ${cells.map((cell, index) => cell.padEnd(widths[index])).join('  ')}`
+  return [table.heading, '', line(table.columns), line(widths.map((width) => '─'.repeat(width))), ...table.rows.map(line), '']
+}
+
+/** The same report as lines of plain text; every table lines up its columns. */
+export function textReport(usages: KeyUsage[]): string[] {
+  const [primary, ...others] = usages
+  if (!primary) return []
+  const labels = uniqueLabels(usages.map((usage) => usage.credentials.label))
+  const level = dataOf(primary.quota)?.level
+  const lines = [
+    `Z.ai GLM Coding Plan${level ? ` — ${capitalize(level)}` : ''}`,
+    '',
+    `Platform  ${platformName(primary.credentials.platform)}`,
+    `Period    ${primary.period[0]} -> ${primary.period[1]}`,
+    `Key       ${labels[0]} (${primary.credentials.source})`,
+    ''
+  ]
+  const keyPart = (usage: KeyUsage): string[] => [...keyBlocks(usage).flatMap((block) => (block instanceof UsageError ? [...block.toTextLines(), ''] : textTable(block)))]
+  if (others.length > 0) lines.push(...textTable(summaryTable(usages, labels)))
+  lines.push(...keyPart(primary))
+  others.forEach((usage, index) => {
+    lines.push(`${labels[index + 1]} (${keyStatus(usage.credentials)}, ${usage.credentials.source})`, '', ...keyPart(usage))
+  })
+  // A single key ends the report with a blank line; drop it.
+  return lines.length > 0 && lines.at(-1) === '' ? lines.slice(0, -1) : lines
+}
+
+// ============================================================================
+// FOOTER METER (the terminal footers)
+// ============================================================================
+
 /**
- * The error shown when no key is stored anywhere.
- * @returns Error message with Markdown formatting
+ * One line for the terminal footers: the share used in the short window and
+ * in the weekly one of the key in use, each with the time left until it starts
+ * over. Nothing is assumed about the plan: the windows are the ones the API reports.
+ * @param usage - The key in use; undefined while nothing is known yet
+ * @returns The line and a tone for its colour, or null to show nothing
  */
-export function createCredentialError(): string {
-  return createMarkdownError('Credentials Not Found', {}, 'Please authenticate first.', [
-    'Run `/connect` command in OpenCode TUI.',
-    'Select "Z.AI Coding Plan", "Z.AI", or "Zhipu".',
-    'OpenCode v2 keeps keys in `~/.local/share/opencode/opencode.db` (table `credential`) — check there is a Z.AI row.',
-    'For development/testing, set `ZAI_API_KEY` or `ZHIPU_API_KEY`.'
-  ]);
+export function footerMeter(usage: KeyUsage | undefined): { text: string; tone: Tone } | null {
+  if (!usage) return null
+  const quota = dataOf(usage.quota)
+  if (!quota) return { text: `Z.ai ⚠️ ${failureOf(usage.quota)?.title}`, tone: 'critical' }
+  // The first window that is not the monthly MCP pool is the short one the plan resets every few hours.
+  const short = quota.windows.find((window) => !isMcpWindow(window)) ?? quota.windows[0]
+  if (!short) return { text: 'Z.ai: no quota windows reported', tone: 'ok' }
+  const weekly = quota.windows.find((window) => window.name === WEEKLY_WINDOW && window !== short)
+  const windows = [short, ...(weekly ? [weekly] : [])]
+
+  const part = (window: QuotaWindow): string => {
+    const minutes = minutesUntil(window.resetsAt, Date.now())
+    return `${window.name} ${formatShare(usedShare(window))}${minutes === null ? '' : ` (${formatCountdown(minutes)})`}`
+  }
+  const remaining = 100 - usedShare(short)
+  return {
+    text: windows.every((window) => usedShare(window) === 0) ? 'Z.ai full' : `Z.ai ${windows.map(part).join(' | ')}`,
+    tone: remaining > 30 ? 'ok' : remaining > 10 ? 'warn' : 'critical'
+  }
 }
