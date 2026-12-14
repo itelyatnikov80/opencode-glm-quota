@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import * as assert from 'node:assert'
 import type { Credentials } from '../src/credentials.js'
 import { UsageError } from '../src/errors.js'
-import { failureOf, queryAllKeys, reportPeriod, usedShare } from '../src/quota.js'
+import { failureOf, queryAllKeys, readQuota, reportPeriod, usedShare } from '../src/quota.js'
 import { stubFetch } from './helpers/fetch-stub.js'
 
 const NOW = new Date(2025, 0, 24, 14, 30)
@@ -85,6 +85,44 @@ describe('usedShare', () => {
   it('falls back to the integer of the API when an amount is missing', () => {
     assert.strictEqual(usedShare(window({ used: 7507 })), 26)
     assert.strictEqual(usedShare(window({ allowance: 0, used: 3 })), 26)
+  })
+})
+
+describe('readQuota', () => {
+  it('asks for the quota of one key alone: one request, and nothing else', async () => {
+    const fetch = stubFetch((path) => usageSet(CREDIT_QUOTA, models(1, 1))(path))
+
+    const quota = await readQuota(key('token-a'))
+
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(quota)), {
+      level: 'max',
+      windows: [
+        { name: '5h', unit: 'credits', used: 7507, allowance: 28000, percentage: 26, resetsAt: RESET_5H },
+        { name: 'Weekly', unit: 'credits', used: 53432, allowance: 140000, percentage: 38, resetsAt: RESET_WEEKLY }
+      ]
+    })
+    assert.deepStrictEqual(fetch.requests.map((request) => request.url), ['https://api.z.ai/api/monitor/usage/quota/limit'])
+    assert.strictEqual(fetch.requests[0].authorization, 'token-a')
+    fetch.restore()
+  })
+
+  it('goes to the host of the platform of the key', async () => {
+    const fetch = stubFetch((path) => usageSet(CREDIT_QUOTA, models(1, 1))(path))
+
+    await readQuota(key('token-c', 'ZHIPU'))
+
+    assert.deepStrictEqual(fetch.requests.map((request) => request.url), ['https://open.bigmodel.cn/api/monitor/usage/quota/limit'])
+    fetch.restore()
+  })
+
+  it('keeps a rejection as the failure the meter shows, not as empty windows', async () => {
+    const fetch = stubFetch(() => ({ status: 401, body: 'Unauthorized' }))
+
+    const failure = failureOf(await readQuota(key('token-a')))
+
+    assert.ok(failure instanceof UsageError)
+    assert.strictEqual(failure.title, 'Authentication Failed')
+    fetch.restore()
   })
 })
 

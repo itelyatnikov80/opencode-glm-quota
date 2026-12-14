@@ -105,8 +105,8 @@ OpenCode loads the terminal part of the plugin next to the tool, through the `./
   Z.ai 5h 26.3% (1h 57m) | Weekly 66.0% (4h 47m)
   ```
 
-  Each window the plan reports appears with the share used and the time left until it starts over. The line reads `Z.ai full` while nothing is used, and `Z.ai ⚠️ <error>` when the usage could not be read. Its colour follows what is left of the first window: green above 30 %, yellow above 10 %, red after that, in the colours of the OpenCode theme. The usage is read again every two minutes; the countdowns move every minute.
-- **`/zai-limits`.** Opens the report of every stored key in a scrollable dialog (arrow keys, PgUp and PgDn). `r` reads the usage again, `esc` closes the dialog. The command is in the list of slash commands; it is not in the command palette.
+  Each window the plan reports appears with the share used and the time left until it starts over. The line reads `Z.ai full` while nothing is used, and `Z.ai ⚠️ <error>` when the usage could not be read. Its colour follows what is left of the first window: green above 30 %, yellow above 10 %, red after that, in the colours of the OpenCode theme. The quota of that key is read again every two minutes, with a single request; the countdowns move every minute.
+- **`/zai-limits`.** Opens the report of every stored key in a scrollable dialog (arrow keys, PgUp and PgDn). The whole report is read when the dialog opens and on `r`; `esc` closes the dialog. The command is in the list of slash commands; it is not in the command palette.
 
 ### The `glm_quota` tool
 

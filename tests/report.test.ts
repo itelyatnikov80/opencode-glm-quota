@@ -301,7 +301,7 @@ describe('footerMeter', () => {
     Date.now = realNow
   })
 
-  it('is nothing while there is no key to show', () => {
+  it('is nothing while nothing was read yet', () => {
     assert.strictEqual(footerMeter(undefined), null)
   })
 
@@ -312,37 +312,37 @@ describe('footerMeter', () => {
         window({ name: 'Weekly', used: 0, allowance: 140000, percentage: 0, resetsAt: RESET_WEEKLY })
       ]
     }
-    assert.deepStrictEqual(footerMeter(usage('Work key', { quota: unused })), { text: 'Z.ai full', tone: 'ok' })
+    assert.deepStrictEqual(footerMeter(unused), { text: 'Z.ai full', tone: 'ok' })
   })
 
   it('shows the share used in the short and in the weekly window, each with its reset countdown', () => {
-    assert.deepStrictEqual(footerMeter(usage('Work key', { quota: CREDIT })), {
+    assert.deepStrictEqual(footerMeter(CREDIT), {
       text: 'Z.ai 5h 26.8% (3h 42m) | Weekly 38.2% (4d 12h)',
       tone: 'ok'
     })
   })
 
   it('turns yellow and red as the short window runs out', () => {
-    const withUsed = (used: number) => usage('Work key', { quota: { windows: [window({ used, allowance: 1000 })] } })
+    const withUsed = (used: number): QuotaData => ({ windows: [window({ used, allowance: 1000 })] })
     assert.strictEqual(footerMeter(withUsed(699)).tone, 'ok')
     assert.strictEqual(footerMeter(withUsed(700)).tone, 'warn')
     assert.strictEqual(footerMeter(withUsed(900)).tone, 'critical')
     // Without amounts the share of the API decides.
-    assert.strictEqual(footerMeter(usage('Work key', { quota: { windows: [window({ percentage: 95 })] } })).tone, 'critical')
+    assert.strictEqual(footerMeter({ windows: [window({ percentage: 95 })] }).tone, 'critical')
   })
 
   it('shows the share of the API and no countdown when the response has neither amounts nor reset time', () => {
-    assert.deepStrictEqual(footerMeter(usage('Work key', { quota: { windows: [window({ percentage: 8 })] } })), { text: 'Z.ai 5h 8.0%', tone: 'ok' })
+    assert.deepStrictEqual(footerMeter({ windows: [window({ percentage: 8 })] }), { text: 'Z.ai 5h 8.0%', tone: 'ok' })
   })
 
   it('skips the monthly MCP pool and says so when there is no window at all', () => {
     const mcpOnly = { windows: [TOKEN.windows[2]] }
-    assert.deepStrictEqual(footerMeter(usage('Work key', { quota: mcpOnly })), { text: 'Z.ai MCP (1 Month) 12.3%', tone: 'ok' })
-    assert.deepStrictEqual(footerMeter(usage('Work key', { quota: { windows: [] } })), { text: 'Z.ai: no quota windows reported', tone: 'ok' })
+    assert.deepStrictEqual(footerMeter(mcpOnly), { text: 'Z.ai MCP (1 Month) 12.3%', tone: 'ok' })
+    assert.deepStrictEqual(footerMeter({ windows: [] }), { text: 'Z.ai: no quota windows reported', tone: 'ok' })
   })
 
   it('shows the failure of the key in red', () => {
-    assert.deepStrictEqual(footerMeter(usage('Work key', { quota: NO_CREDENTIALS })), { text: 'Z.ai ⚠️ Credentials Not Found', tone: 'critical' })
+    assert.deepStrictEqual(footerMeter(NO_CREDENTIALS), { text: 'Z.ai ⚠️ Credentials Not Found', tone: 'critical' })
   })
 })
 

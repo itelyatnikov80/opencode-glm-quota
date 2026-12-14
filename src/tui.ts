@@ -4,13 +4,15 @@
  * - A credit meter in the bottom line of the home screen and in the footer of
  *   a session: the share used in the short window and in the weekly one, with
  *   the time left until each starts over. It reads what the API reports, so it
- *   fits every plan, and it is refreshed every two minutes. Its colour follows
+ *   fits every plan, and it is refreshed every two minutes with one request.
+ *   Its colour follows
  *   what is left of the short window: green above 30 %, yellow above 10 %, red
  *   after that.
  * - The `/zai-limits` command: a scrollable dialog with the report of every
  *   stored key. `r` refreshes it, `esc` closes it. No agent, no model call.
+ *   The whole report is read only while the dialog is open.
  *
- * Both read the same quota snapshot as the `glm_quota` tool. OpenCode loads
+ * Both read the same monitoring API as the `glm_quota` tool. OpenCode loads
  * this part in its terminal UI and supplies `solid-js` and `@opentui/solid`;
  * the plugin installs nothing for that. Elements are written as `jsx(...)`
  * calls on purpose: a plain `tsc` build cannot compile the reactive JSX of
@@ -22,10 +24,11 @@ import { createSignal } from 'solid-js'
 import { listCredentials } from './credentials.js'
 import { NO_CREDENTIALS, toUsageError, UsageError } from './errors.js'
 import { footerMeter, textReport } from './report.js'
-import { queryAllKeys } from './quota.js'
-import type { KeyUsage } from './quota.js'
+import { queryAllKeys, readQuota } from './quota.js'
+import type { KeyUsage, QuotaData } from './quota.js'
 
-type Snapshot = KeyUsage[] | UsageError | null
+/** What the dialog shows: the report of every key, or why there is none; null while it is still being read. */
+type Report = KeyUsage[] | UsageError | null
 
 const MINUTE_MS = 60_000
 const REFRESH_EVERY_MINUTES = 2
@@ -39,32 +42,48 @@ export default {
       theme: { text },
       renderer
     } = context
-    const [snapshot, setSnapshot] = createSignal<Snapshot>(null)
+    // The meter needs one request every two minutes; the whole report costs three per key and is read only for the dialog.
+    const [quota, setQuota] = createSignal<QuotaData | UsageError | null>(null)
+    const [report, setReport] = createSignal<Report>(null)
     const [refreshing, setRefreshing] = createSignal(false)
     // Counted once a minute, so that the countdowns move between two refreshes.
     const [minute, setMinute] = createSignal(0)
-    let inFlight = false
+    let meterInFlight = false
+    let reportInFlight = false
 
-    /** Reads the keys and their usage once. A refresh that already runs is not started again. */
-    async function refresh(): Promise<void> {
-      if (inFlight) return
-      inFlight = true
+    /** Reads the quota of the key in use. A refresh that already runs is not started again. */
+    async function refreshMeter(): Promise<void> {
+      if (meterInFlight) return
+      meterInFlight = true
+      try {
+        const [first] = await listCredentials()
+        setQuota(first ? await readQuota(first) : NO_CREDENTIALS)
+      } catch (error) {
+        setQuota(toUsageError(error))
+      } finally {
+        meterInFlight = false
+      }
+    }
+
+    /** Reads the report of every stored key. A refresh that already runs is not started again. */
+    async function refreshReport(): Promise<void> {
+      if (reportInFlight) return
+      reportInFlight = true
       setRefreshing(true)
       try {
         const credentials = await listCredentials()
-        setSnapshot(credentials.length > 0 ? await queryAllKeys(credentials) : NO_CREDENTIALS)
+        setReport(credentials.length > 0 ? await queryAllKeys(credentials) : NO_CREDENTIALS)
       } catch (error) {
-        setSnapshot(toUsageError(error))
+        setReport(toUsageError(error))
       } finally {
-        inFlight = false
+        reportInFlight = false
         setRefreshing(false)
       }
     }
 
-    const usageOfFirstKey = (): KeyUsage | undefined => {
+    const meterQuota = (): QuotaData | UsageError | undefined => {
       minute()
-      const current = snapshot()
-      return Array.isArray(current) ? current[0] : undefined
+      return quota() ?? undefined
     }
 
     // ---------------------------------------------------------------- footers
@@ -75,10 +94,10 @@ export default {
     const meter = (): object =>
       jsx('text', {
         get fg() {
-          return tone[footerMeter(usageOfFirstKey())?.tone ?? 'ok']
+          return tone[footerMeter(meterQuota())?.tone ?? 'ok']
         },
         get content() {
-          return footerMeter(usageOfFirstKey())?.text ?? ''
+          return footerMeter(meterQuota())?.text ?? ''
         }
       })
     // The bottom line of the home screen always carries the meter. The footer of the prompt is that
@@ -94,16 +113,19 @@ export default {
       // Keys reach a plugin layer while a dialog is open only when the layer is
       // global. Created here, the layer lives exactly as long as the dialog;
       // `esc` is handled by the dialog itself.
-      context.keymap.layer(() => ({ mode: 'global', commands: [{ id: 'glm-quota.refresh', bind: 'r', run: (): void => void refresh() }] }))
+      context.keymap.layer(() => ({ mode: 'global', commands: [{ id: 'glm-quota.refresh', bind: 'r', run: (): void => void refreshReport() }] }))
 
       const lines = (): string[] => {
-        const current = snapshot()
+        const current = report()
         if (current === null) return ['Loading…']
         return current instanceof UsageError ? current.toTextLines() : textReport(current)
       }
       // The dialog hangs from a fixed row near the top and the status line is drawn over whatever
-      // reaches its row: leave room for the frame, the padding, the hint and that line.
-      const rows = Math.max(6, Math.min(lines().length, renderer.height - 19))
+      // reaches its row: leave room for the frame, the padding, the hint and that line. The height is
+      // set once, here: while the report is still being read its length is unknown, and a report is
+      // longer than the screen, so the dialog starts out at the full height.
+      const full = Math.max(6, renderer.height - 19)
+      const rows = report() === null ? full : Math.max(6, Math.min(lines().length, full))
       return jsx('box', {
         title: ' Z.ai GLM Coding Plan ',
         border: true,
@@ -136,6 +158,7 @@ export default {
           run: (): void => {
             context.ui.dialog.show(LimitsDialog)
             context.ui.dialog.set({ size: renderer.width >= XLARGE_FROM ? 'xlarge' : 'large' })
+            void refreshReport()
           }
         }
       ]
@@ -146,9 +169,9 @@ export default {
     const clock = setInterval(() => {
       minutes += 1
       setMinute(minutes)
-      if (minutes % REFRESH_EVERY_MINUTES === 0) void refresh()
+      if (minutes % REFRESH_EVERY_MINUTES === 0) void refreshMeter()
     }, MINUTE_MS)
-    void refresh()
+    void refreshMeter()
 
     return () => {
       clearInterval(clock)

@@ -198,11 +198,15 @@ async function settle<T>(request: Promise<T>): Promise<T | UsageError> {
   }
 }
 
+/** The URL of one usage endpoint, on the host of the platform of the key. */
+function usageUrl(credentials: Credentials, endpoint: string, query = ''): string {
+  return `${ORIGINS[credentials.platform]}${USAGE_PATH}/${endpoint}${query ? `?${query}` : ''}`
+}
+
 /** Queries the three usage endpoints with one key; every endpoint either delivers its data or fails on its own. */
 async function queryKeyUsage(credentials: Credentials, now = new Date()): Promise<KeyUsage> {
   const period = reportPeriod(now)
-  const url = (endpoint: string, query = ''): string => `${ORIGINS[credentials.platform]}${USAGE_PATH}/${endpoint}${query ? `?${query}` : ''}`
-  const get = (endpoint: string, query = ''): Promise<unknown> => getJson(url(endpoint, query), credentials.token)
+  const get = (endpoint: string, query = ''): Promise<unknown> => getJson(usageUrl(credentials, endpoint, query), credentials.token)
 
   const [quota, models, tools] = await Promise.all([
     settle(get('quota/limit').then(parseQuota)),
@@ -211,6 +215,16 @@ async function queryKeyUsage(credentials: Credentials, now = new Date()): Promis
   ])
 
   return { credentials, period: [period.start, period.end], quota, models, tools }
+}
+
+/**
+ * Read the quota of one key alone. One request: what the footer meter needs
+ * between two full reports.
+ * @param credentials - The key and the platform it belongs to
+ * @returns The quota windows, or the failure of the request
+ */
+export async function readQuota(credentials: Credentials): Promise<QuotaData | UsageError> {
+  return settle(getJson(usageUrl(credentials, 'quota/limit'), credentials.token).then(parseQuota))
 }
 
 /**

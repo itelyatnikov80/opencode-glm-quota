@@ -11,7 +11,7 @@ import { platformName } from './api.js'
 import type { Credentials } from './credentials.js'
 import { UsageError } from './errors.js'
 import { dataOf, failureOf, isMcpWindow, MCP_WINDOW, usedShare, WEEKLY_WINDOW } from './quota.js'
-import type { KeyUsage, QuotaWindow } from './quota.js'
+import type { KeyUsage, QuotaData, QuotaWindow } from './quota.js'
 
 type Tone = 'ok' | 'warn' | 'critical'
 type Table = { heading: string; columns: string[]; rows: string[][] }
@@ -272,17 +272,16 @@ export function textReport(usages: KeyUsage[]): string[] {
  * One line for the terminal footers: the share used in the short window and
  * in the weekly one of the key in use, each with the time left until it starts
  * over. Nothing is assumed about the plan: the windows are the ones the API reports.
- * @param usage - The key in use; undefined while nothing is known yet
+ * @param result - The quota of the key in use, or why it could not be read; undefined while nothing is known yet
  * @returns The line and a tone for its colour, or null to show nothing
  */
-export function footerMeter(usage: KeyUsage | undefined): { text: string; tone: Tone } | null {
-  if (!usage) return null
-  const quota = dataOf(usage.quota)
-  if (!quota) return { text: `Z.ai ⚠️ ${failureOf(usage.quota)?.title}`, tone: 'critical' }
+export function footerMeter(result: QuotaData | UsageError | undefined): { text: string; tone: Tone } | null {
+  if (!result) return null
+  if (result instanceof UsageError) return { text: `Z.ai ⚠️ ${result.title}`, tone: 'critical' }
   // The first window that is not the monthly MCP pool is the short one the plan resets every few hours.
-  const short = quota.windows.find((window) => !isMcpWindow(window)) ?? quota.windows[0]
+  const short = result.windows.find((window) => !isMcpWindow(window)) ?? result.windows[0]
   if (!short) return { text: 'Z.ai: no quota windows reported', tone: 'ok' }
-  const weekly = quota.windows.find((window) => window.name === WEEKLY_WINDOW && window !== short)
+  const weekly = result.windows.find((window) => window.name === WEEKLY_WINDOW && window !== short)
   const windows = [short, ...(weekly ? [weekly] : [])]
 
   const part = (window: QuotaWindow): string => {

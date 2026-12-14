@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - Tests: one `node:test` file per source file, with helpers that isolate the credential stores and replace `fetch`.
 - `npm run check:sdk` type-checks `src/` against the real `@opencode/plugin`, `@opencode/theme`, `solid-js` and `@opentui/solid` in one command; CI runs it.
 - Documentation describes the current state: README, `docs/fork.ru.md`, a rewritten AGENTS.md and the technical parts of CONTRIBUTING.md.
+- The footer meter reads the quota of the key in use with one request every two minutes, instead of the report of every key (three requests per key). The dialog reads the whole report when it opens and on `r`.
 
 ### Fixed
 - 24-hour token totals are no longer divided by the 5-hour allowance. On credits-based plans the allowance is in credits, so the report printed values such as `286,434,508 (1022980% of 5h limit)`. The assumed fallback allowance of 40,000,000 tokens was removed.

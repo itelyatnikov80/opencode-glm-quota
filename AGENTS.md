@@ -36,7 +36,7 @@ npm run check:sdk       # type-check src/ against the real plugin SDK and UI pac
 | `src/index.ts` | The plugin object and the `glm_quota` tool. No logic of its own |
 | `src/credentials.ts` | `listCredentials()`: every distinct key, `opencode.db` → `auth.json` → environment; the first one is the key OpenCode is using |
 | `src/api.ts` | `getJson()`: one GET per endpoint over `fetch`; every failure becomes a `UsageError` |
-| `src/quota.ts` | The model. The API answers are parsed here, once, into a typed snapshot (`KeyUsage`); `queryAllKeys()` asks every key at the same time |
+| `src/quota.ts` | The model. The API answers are parsed here, once, into a typed snapshot (`KeyUsage`); `queryAllKeys()` asks every key at the same time; `readQuota()` reads the quota of one key with a single request |
 | `src/report.ts` | Pure functions of the snapshot: `markdownReport` (the tool), `textReport` and `footerMeter` (the terminal part) |
 | `src/tui.ts` | The terminal part: the meter in two footers and the `/zai-limits` dialog |
 | `src/errors.ts` | `UsageError`: a failure in a form both reports can print |
@@ -114,6 +114,8 @@ Facts of the host, found in the real terminal UI on OpenCode 2.1.2 and confirmed
   `context.theme.text.muted`.
 - Keep the scroll box of the dialog at `renderer.height - 19` rows: the status line is drawn over whatever
   reaches its row.
+- The meter reads the quota of the key in use with one request every two minutes. The whole report costs three
+  requests per key and is read only when the dialog opens or is refreshed. Keep it that way.
 - `--standalone` starts a private server. With `XDG_CONFIG_HOME` and `XDG_DATA_HOME` pointing elsewhere, a run
   leaves the background service and the real configuration alone.
 - Do not run `opencode plugin add`, `list`, `update` or `remove` to try something out, not even with those
