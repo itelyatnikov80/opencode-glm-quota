@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - `allKeys` input of the `glm_quota` tool - adds a full report for every stored key instead of only the active one.
 - Keys that share a label are numbered in the report so the rows stay distinguishable.
 - The OpenCode v2 credential store is read through `bun:sqlite` inside OpenCode, so the `sqlite3` CLI no longer has to be installed. The CLI stays as the fallback outside OpenCode (tests, other runtimes).
+- **Terminal part** (`src/tui.ts`): a credit meter in the bottom line of the home screen and in the footer of a session (`Z.ai 5h 26.3% (1h 57m) | Weekly 66.0% (4h 47m)`, `Z.ai full` while nothing is used), refreshed every two minutes and coloured by the theme; and the `/zai-limits` command, which shows the report of every stored key in a scrollable dialog (`r` refreshes, `esc` closes). Neither calls a model or spends credits. OpenCode loads the part through the `./tui` export of `package.json`, so an installation folder holds `package.json` and `dist/`.
 
 ### Changed
 - Ported to the OpenCode V2 plugin API (`Plugin.define`); credentials are read from the OpenCode v2 SQLite store first (see "Credential Priority" in the README).
@@ -23,6 +24,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - All stored keys are queried at the same time instead of one after the other. With several working keys the report now takes about as long as the slowest key instead of the sum of them. Measured against the live API on 2026-12-14: a call with two keys, one of them rejected, took 1.1-1.8 s; each additional working key used to add a full round of requests.
 - `src/index.ts` is split in three: `quota.ts` parses the API responses once into a typed snapshot (`KeyUsage`), `report.ts` turns the snapshot into Markdown as a pure function, and `index.ts` only defines the plugin and the tool. The report output is unchanged.
 - When the 24h token total of the API reads zero while the per-model list carries tokens, the per-model tokens are added up and the report marks the total with `(sum over models)`.
+- **The source is rewritten around one typed snapshot.** `src/quota.ts` parses every API answer once (`KeyUsage`); `src/report.ts` renders the Markdown report, the text report of the dialog and the footer meter as pure functions of it; `src/credentials.ts`, `src/api.ts`, `src/errors.ts` and `src/values.ts` hold the rest; `src/index.ts` only registers the tool and `src/tui.ts` is the terminal part. Eight source files instead of `src/api/`, `src/utils/` and `src/plugin-sdk.ts`; the local SDK declarations live in `src/types/`.
+- Requests go through `fetch` with a 10-second timeout instead of `node:https`. The three endpoints of a key are asked at the same time, and each one either delivers its data or fails on its own.
+- No runtime dependency: `jsonc-parser` left with the installer.
+- Report: windows are named `5h`, `Weekly` and `MCP (1 Month)`; "Quota Limits" shows `used / allowance unit (share)` and the reset time, without the progress bar; the per-model rows are always part of "Model Usage (24h)"; a failure is printed once, in the part of its key.
+- The `glm_quota` tool takes no input: the flags `detailed` and `allKeys` are gone, every stored key always gets its part.
+- Tests: one `node:test` file per source file, with helpers that isolate the credential stores and replace `fetch`.
+- `npm run check:sdk` type-checks `src/` against the real `@opencode/plugin`, `@opencode/theme`, `solid-js` and `@opentui/solid` in one command; CI runs it.
+- Documentation describes the current state: README, `docs/fork.ru.md`, a rewritten AGENTS.md and the technical parts of CONTRIBUTING.md.
+- The footer meter reads the quota of the key in use with one request every two minutes, instead of the report of every key (three requests per key). The dialog reads the whole report when it opens and on `r`.
 
 ### Fixed
 - 24-hour token totals are no longer divided by the 5-hour allowance. On credits-based plans the allowance is in credits, so the report printed values such as `286,434,508 (1022980% of 5h limit)`. The assumed fallback allowance of 40,000,000 tokens was removed.
@@ -36,6 +46,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - The `postinstall` step: `npm install` no longer runs `bin/install.js`, which edited the OpenCode configuration (and wrote the name of the V1 upstream package into `plugins`). The installer still runs on purpose: `node bin/install.js`.
 - Legacy code that nothing used: `src/utils/reset-timer.ts`, the unused exports of `token-limits.ts`, the `ZHIPU_DEV` endpoints, `createBoxedError` and the `BOX_WIDTH`/`HEADER` constants of the pre-Markdown output.
 - `@opencode/plugin` as a dependency. OpenCode supplies the SDK whenever it loads a plugin, so the installed copy only brought its dependency tree into the repository: 222 packages of the lockfile, among them the 22 open `tar` advisories. The three SDK members the plugin uses are declared in `src/plugin-sdk.ts`, and CI type-checks the source against the real package (`tsconfig.sdk.json`). The only runtime dependency left is `jsonc-parser`, used by `bin/install.js`.
+- The installer `bin/install.js` and the files of the Markdown command (`integration/`): the `/glm_quota` command, its executor agent and its skill. `/glm_quota` sent every report through an agent; `/zai-limits` replaces it without a model call.
+- `scripts/query-usage.mjs`, the standalone query script of the V1 era. Nothing referred to it any more, and it read the v1 `auth.json` only.
 
 ### Security
 - Dependencies brought to patched versions: `@opencode/plugin` 2.5.1 (it brings `cross-spawn` 7.1.2, which closes the critical alert), `tar` 7.5.24, `ws` 8.23.2, `js-yaml` 4.3.3, `brace-expansion` 2.1.8 and `glob` 13.0.7 under `@opencode/util`; `baseline-browser-mapping` 2.11.44, `tsx` 4.23.16 and `@types/node` 26.6.12.

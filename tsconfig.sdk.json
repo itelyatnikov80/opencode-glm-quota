@@ -5,5 +5,10 @@
     "paths": {}
   },
   "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "src/plugin-sdk.ts"]
+  "exclude": [
+    "src/types/opencode-plugin.d.ts",
+    "src/types/opencode-plugin-tui.d.ts",
+    "src/types/solid.d.ts",
+    "src/types/opentui-solid.d.ts"
+  ]
 }
