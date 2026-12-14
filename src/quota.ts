@@ -66,8 +66,8 @@ export interface KeyUsage {
 }
 
 const USAGE_PATH = '/api/monitor/usage'
-const MCP_WINDOW = 'MCP (1 Month)'
-const WEEKLY_WINDOW = 'Weekly'
+export const MCP_WINDOW = 'MCP (1 Month)'
+export const WEEKLY_WINDOW = 'Weekly'
 // Window length codes seen in live responses. Other codes are shown with their raw values.
 const HOUR_UNIT = 3
 const WEEK_UNIT = 6
@@ -198,13 +198,8 @@ async function settle<T>(request: Promise<T>): Promise<T | UsageError> {
   }
 }
 
-/**
- * Query the three usage endpoints with one key.
- * @param credentials - The key and the platform it belongs to
- * @param now - End of the 24 hours asked about
- * @returns Everything learned about the key
- */
-export async function queryKeyUsage(credentials: Credentials, now = new Date()): Promise<KeyUsage> {
+/** Queries the three usage endpoints with one key; every endpoint either delivers its data or fails on its own. */
+async function queryKeyUsage(credentials: Credentials, now = new Date()): Promise<KeyUsage> {
   const period = reportPeriod(now)
   const url = (endpoint: string, query = ''): string => `${ORIGINS[credentials.platform]}${USAGE_PATH}/${endpoint}${query ? `?${query}` : ''}`
   const get = (endpoint: string, query = ''): Promise<unknown> => getJson(url(endpoint, query), credentials.token)

@@ -10,15 +10,13 @@
 import { platformName } from './api.js'
 import type { Credentials } from './credentials.js'
 import { UsageError } from './errors.js'
-import { dataOf, failureOf, isMcpWindow, usedShare } from './quota.js'
+import { dataOf, failureOf, isMcpWindow, MCP_WINDOW, usedShare, WEEKLY_WINDOW } from './quota.js'
 import type { KeyUsage, QuotaWindow } from './quota.js'
 
 type Tone = 'ok' | 'warn' | 'critical'
 type Table = { heading: string; columns: string[]; rows: string[][] }
 type Block = Table | UsageError
 
-const MCP_WINDOW = 'MCP (1 Month)'
-const WEEKLY_WINDOW = 'Weekly'
 const DAY_IN_MINUTES = 24 * 60
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -39,7 +37,7 @@ function minutesUntil(resetTime: number | undefined, now: number): number | null
 /** `3h 42m` below a day, `4d 12h` from a day on. */
 function formatCountdown(totalMinutes: number): string {
   return totalMinutes >= DAY_IN_MINUTES
-    ? `${Math.floor(totalMinutes / 1440)}d ${Math.floor((totalMinutes % 1440) / 60)}h`
+    ? `${Math.floor(totalMinutes / DAY_IN_MINUTES)}d ${Math.floor((totalMinutes % DAY_IN_MINUTES) / 60)}h`
     : `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`
 }
 
@@ -262,8 +260,8 @@ export function textReport(usages: KeyUsage[]): string[] {
   others.forEach((usage, index) => {
     lines.push(`${labels[index + 1]} (${keyStatus(usage.credentials)}, ${usage.credentials.source})`, '', ...keyPart(usage))
   })
-  // A single key ends the report with a blank line; drop it.
-  return lines.length > 0 && lines.at(-1) === '' ? lines.slice(0, -1) : lines
+  // Every part ends with a blank line; the report does not.
+  return lines.at(-1) === '' ? lines.slice(0, -1) : lines
 }
 
 // ============================================================================
