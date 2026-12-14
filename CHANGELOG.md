@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - Keys that share a label are numbered in the report so the rows stay distinguishable.
 - The OpenCode v2 credential store is read through `bun:sqlite` inside OpenCode, so the `sqlite3` CLI no longer has to be installed. The CLI stays as the fallback outside OpenCode (tests, other runtimes).
 - **Terminal part** (`src/tui.ts`): a credit meter in the bottom line of the home screen and in the footer of a session (`Z.ai 5h 26.3% (1h 57m) | Weekly 66.0% (4h 47m)`, `Z.ai full` while nothing is used), refreshed every two minutes and coloured by the theme; and the `/zai-limits` command, which shows the report of every stored key in a scrollable dialog (`r` refreshes, `esc` closes). Neither calls a model or spends credits. OpenCode loads the part through the `./tui` export of `package.json`, so an installation folder holds `package.json` and `dist/`.
+- `Release` workflow (`.github/workflows/release.yml`): a `vX.Y.Z` tag runs CI, checks that the tag, `package.json` and `CHANGELOG.md` name the same version, smoke-tests the tarball, publishes the package to npm through trusted publishing (a provenance statement, no stored token) and creates the GitHub release from the CHANGELOG section.
 
 ### Changed
 - Ported to the OpenCode V2 plugin API (`Plugin.define`); credentials are read from the OpenCode v2 SQLite store first (see "Credential Priority" in the README).
@@ -33,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - `npm run check:sdk` type-checks `src/` against the real `@opencode/plugin`, `@opencode/theme`, `solid-js` and `@opentui/solid` in one command; CI runs it.
 - Documentation describes the current state: README, `docs/fork.ru.md`, a rewritten AGENTS.md and the technical parts of CONTRIBUTING.md.
 - The footer meter reads the quota of the key in use with one request every two minutes, instead of the report of every key (three requests per key). The dialog reads the whole report when it opens and on `r`.
+- The package is named `@itelyatnikov80/opencode-glm-quota`: `opencode-glm-quota` belongs to the upstream project. No release is on npm yet.
 
 ### Fixed
 - 24-hour token totals are no longer divided by the 5-hour allowance. On credits-based plans the allowance is in credits, so the report printed values such as `286,434,508 (1022980% of 5h limit)`. The assumed fallback allowance of 40,000,000 tokens was removed.

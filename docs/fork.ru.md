@@ -50,7 +50,7 @@ zai-org/zai-coding-plugins  ── адаптация ──▶  guyinwonder168/
 | Ошибки API | Пустые таблицы «No data available» | Показывается ошибка API в строке соответствующего ключа |
 | Типы лимитов | Известные три, остальные пропускаются | Неизвестный тип выводится с его исходными кодами |
 | Зависимости | `@opencode-ai/plugin`, `baseline-browser-mapping`, … | В рантайме нет: SDK плагина и UI-среду предоставляет OpenCode |
-| CI | CI, SonarCloud, публикация в npm | Добавлены `Secret Scan` на каждый pull request и Dependabot; SonarCloud и публикация выполняются только в upstream |
+| CI | CI, SonarCloud, публикация в npm | Добавлены `Secret Scan` на каждый pull request, Dependabot и свой `Release`: публикация в npm под именем `@itelyatnikov80/opencode-glm-quota`; SonarCloud выполняется только в upstream |
 
 Что и где изменено:
 
@@ -73,7 +73,7 @@ zai-org/zai-coding-plugins  ── адаптация ──▶  guyinwonder168/
 
 ### Сборка из репозитория
 
-Пакет `opencode-glm-quota` в npm публикует upstream, и это V1-версия. V2-порт этого fork в npm не опубликован, поэтому его собирают из исходников:
+Пакет `opencode-glm-quota` в npm публикует upstream, и это V1-версия. Этот fork публикуется как `@itelyatnikov80/opencode-glm-quota` (раздел 8); пока ни одного релиза в npm нет, поэтому его собирают из исходников:
 
 ```bash
 git clone https://github.com/itelyatnikov80/opencode-glm-quota.git
@@ -355,11 +355,18 @@ gitleaks git . --config .gitleaks.toml     # вся история коммит�
 | `CI` | pull request, push в `main` | Работает: lint, сборка, тесты с покрытием на Node 20/22/24, проверка типов против настоящего SDK (`npm run check:sdk`), проверка ссылок в документации |
 | `Secret Scan` | pull request, push в `main`, вручную | Работает. Ручной запуск сканирует всю историю |
 | `CI with SonarCloud` | pull request, push | Пропускается: проект SonarCloud и токен принадлежат upstream |
-| `Publish to npm` | публикация release | Пропускается по той же причине |
+| `Publish to npm` | публикация release | Пропускается: это workflow upstream с токеном из секрета. В fork его заменяет `Release` |
+| `Release` | push тега `v*` | Работает: CI, сверка версий, smoke-test tarball, публикация `@itelyatnikov80/opencode-glm-quota` в npm через доверенную публикацию, GitHub-релиз |
 
 Guard реализован условием `if: github.repository == 'guyinwonder168/opencode-glm-quota'` на уровне job. Если изменения попадут в upstream, там эти job продолжат выполняться.
 
-**Релизы.** Публиковать в npm из fork нечего: имя `opencode-glm-quota` принадлежит upstream. Версия в `package.json` — `2.1.0`, она не опубликована и не отмечена тегом.
+**Релизы.** Пакет называется `@itelyatnikov80/opencode-glm-quota`: имя `opencode-glm-quota` принадлежит upstream. В npm пока ничего нет (проверено 14.12.2026); первый релиз — это тег.
+
+1. **Один раз, на npmjs.com:** в настройках пакета добавить доверенного издателя (trusted publisher) для GitHub Actions — пользователь или организация `itelyatnikov80`, репозиторий `opencode-glm-quota`, файл workflow `release.yml`, с разрешением прямого `npm publish`. Токен в репозитории не хранится. Форма описана в [документации npm](https://docs.npmjs.com/trusted-publishers/); новый доверенный издатель должен успешно опубликовать пакет в течение двух суток.
+2. **Выпустить релиз:** задать `version` в `package.json`, превратить раздел `Unreleased` в `CHANGELOG.md` в `## [X.Y.Z] - YYYY-MM-DD`, закоммитить, поставить тег `vX.Y.Z` и отправить его.
+3. Workflow `Release` прогоняет CI, сверяет, что тег, `package.json` и CHANGELOG называют одну версию, делает smoke-test tarball, публикует его с отчётом о происхождении (provenance) и создаёт GitHub-релиз из раздела CHANGELOG.
+
+С первого релиза: `opencode plugin add @itelyatnikov80/opencode-glm-quota`.
 
 ## 9. Синхронизация с upstream
 
@@ -398,7 +405,7 @@ npm run check:sdk                  # типы src/ против настоящи
 
 | Ограничение | Причина | Что делать |
 |---|---|---|
-| V2-порт не опубликован в npm | Имя пакета принадлежит upstream; публикация под новым именем — отдельное решение | Собирать из исходников |
+| В npm пока нет ни одного релиза | Нужна разовая настройка доверенной публикации на npmjs.com и тег (раздел 8) | Собирать из исходников; после релиза — `opencode plugin add @itelyatnikov80/opencode-glm-quota` |
 | Автозагрузка из `~/.config/opencode/plugins/` для каталога с `package.json` не проверена | Вживую проверялась только запись пути в `plugins` | Указывать путь в `plugins` (раздел 3) |
 | `/zai-limits` есть в списке slash-команд, но не в палитре команд | У команды не задан вход в палитру; проверено 14.12.2026 на OpenCode 2.5.1 (встроенные `Reload`, `Plugins` в палитре есть) | Набирать `/zai-limits` |
 | Терминальная часть зависит от API плагинов OpenCode, который меняется от версии к версии | Вживую проверено на OpenCode 2.1.2 и 2.5.1, о других версиях ничего не известно | После обновления OpenCode проверить счётчик и диалог |
