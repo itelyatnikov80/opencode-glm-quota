@@ -51,14 +51,13 @@ jobs:
           retention-days: 7
 
       # The plugin SDK is not a dependency: OpenCode supplies it when it loads a
-      # plugin (see src/plugin-sdk.ts). Type-check the source against the real
-      # package, so that drift from the local stand-in is caught here. The
-      # installation is not saved and leaves package-lock.json untouched.
+      # plugin, and its tree would only add alerts. `check:sdk` installs the real
+      # packages without saving them (package-lock.json stays untouched) and
+      # type-checks src/ against them, so drift from the local declarations in
+      # src/types/ is caught here.
       - name: Type-check against the real plugin SDK
         if: matrix.node-version == '20.x'
-        run: |
-          npm install --no-save --ignore-scripts '@opencode/plugin@^2.5.1'
-          npx tsc --project tsconfig.sdk.json
+        run: npm run check:sdk
 
   validate-docs:
     name: Validate Documentation

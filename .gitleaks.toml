@@ -45,3 +45,19 @@ tags = ["password"]
     '''(?i)<[^>]+>''',
     '''\$\{[^}]*\}''',
   ]
+
+# ---------------------------------------------------------------------------
+# Known test fixtures
+# ---------------------------------------------------------------------------
+
+# Self-signed "CN=localhost" key of the local HTTPS server that the tests of the
+# upstream history used (tests/module/http-client.test.ts). The file is not on
+# this branch any more, but its commit is still scanned by `gitleaks git`, and
+# without this entry the scan of the whole history reports it. The key is
+# throwaway by construction: a certificate for localhost that expired in March 2026.
+[[rules]]
+id = "private-key"
+
+  [[rules.allowlists]]
+  description = "Throwaway key of the local HTTPS test server"
+  paths = ['''(^|/)tests/fixtures/test-key\.pem$''']
