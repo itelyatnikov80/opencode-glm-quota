@@ -47,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - Legacy code that nothing used: `src/utils/reset-timer.ts`, the unused exports of `token-limits.ts`, the `ZHIPU_DEV` endpoints, `createBoxedError` and the `BOX_WIDTH`/`HEADER` constants of the pre-Markdown output.
 - `@opencode/plugin` as a dependency. OpenCode supplies the SDK whenever it loads a plugin, so the installed copy only brought its dependency tree into the repository: 222 packages of the lockfile, among them the 22 open `tar` advisories. The three SDK members the plugin uses are declared in `src/plugin-sdk.ts`, and CI type-checks the source against the real package (`tsconfig.sdk.json`). The only runtime dependency left is `jsonc-parser`, used by `bin/install.js`.
 - The installer `bin/install.js` and the files of the Markdown command (`integration/`): the `/glm_quota` command, its executor agent and its skill. `/glm_quota` sent every report through an agent; `/zai-limits` replaces it without a model call.
+- `scripts/query-usage.mjs`, the standalone query script of the V1 era. Nothing referred to it any more, and it read the v1 `auth.json` only.
 
 ### Security
 - Dependencies brought to patched versions: `@opencode/plugin` 2.5.1 (it brings `cross-spawn` 7.1.2, which closes the critical alert), `tar` 7.5.24, `ws` 8.23.2, `js-yaml` 4.3.3, `brace-expansion` 2.1.8 and `glob` 13.0.7 under `@opencode/util`; `baseline-browser-mapping` 2.11.44, `tsx` 4.23.16 and `@types/node` 26.6.12.
