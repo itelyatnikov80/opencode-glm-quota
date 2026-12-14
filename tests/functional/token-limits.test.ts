@@ -1,123 +1,30 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert';
 
-import {
-  FIVE_HOUR_TOKEN_LIMIT_LABEL,
-  WEEKLY_TOKEN_LIMIT_LABEL,
-  getTokenLimitLabel,
-  isFiveHourTokenLimit
-} from '../../src/utils/token-limits.js';
+import { getTokenLimitLabel } from '../../src/utils/token-limits.js';
 
-describe('token limit labeling', () => {
-  test('maps 5-hour token limit using unit and number', () => {
-    const label = getTokenLimitLabel({
-      type: 'TOKENS_LIMIT',
-      unit: 3,
-      number: 5
-    });
-
-    assert.strictEqual(label, FIVE_HOUR_TOKEN_LIMIT_LABEL);
+describe('window label by unit and number', () => {
+  test('maps the 5-hour window', () => {
+    assert.strictEqual(getTokenLimitLabel({ type: 'TOKENS_LIMIT', unit: 3, number: 5 }), 'Token usage(5 Hour)');
+    assert.strictEqual(getTokenLimitLabel({ type: 'CREDIT_LIMIT', unit: 3, number: 5 }), 'Token usage(5 Hour)');
   });
 
-  test('maps weekly token limit using unit and number', () => {
-    const label = getTokenLimitLabel({
-      type: 'TOKENS_LIMIT',
-      unit: 6,
-      number: 1
-    });
-
-    assert.strictEqual(label, WEEKLY_TOKEN_LIMIT_LABEL);
+  test('maps the weekly window', () => {
+    assert.strictEqual(getTokenLimitLabel({ type: 'TOKENS_LIMIT', unit: 6, number: 1 }), 'Token usage(Weekly)');
+    assert.strictEqual(getTokenLimitLabel({ type: 'CREDIT_LIMIT', unit: 6, number: 1 }), 'Token usage(Weekly)');
   });
 
-  test('falls back to explicit unit/number label for unknown token windows', () => {
-    const label = getTokenLimitLabel({
-      type: 'TOKENS_LIMIT',
-      unit: 8,
-      number: 2
-    });
-
-    assert.strictEqual(label, 'Token usage(unit=8, number=2)');
-  });
-});
-
-describe('credit limit labeling (CREDIT_LIMIT)', () => {
-  test('maps 5-hour credit limit using unit and number', () => {
-    const label = getTokenLimitLabel({
-      type: 'CREDIT_LIMIT',
-      unit: 3,
-      number: 5
-    });
-
-    assert.strictEqual(label, FIVE_HOUR_TOKEN_LIMIT_LABEL);
+  test('falls back to an explicit label for unknown windows', () => {
+    assert.strictEqual(getTokenLimitLabel({ type: 'CREDIT_LIMIT', unit: 8, number: 2 }), 'Token usage(unit=8, number=2)');
   });
 
-  test('maps weekly credit limit using unit and number', () => {
-    const label = getTokenLimitLabel({
-      type: 'CREDIT_LIMIT',
-      unit: 6,
-      number: 1
-    });
-
-    assert.strictEqual(label, WEEKLY_TOKEN_LIMIT_LABEL);
+  test('falls back to the bare label without a known window length', () => {
+    assert.strictEqual(getTokenLimitLabel({ type: 'CREDIT_LIMIT' }), 'Token usage');
+    assert.strictEqual(getTokenLimitLabel({ type: 'CREDIT_LIMIT', unit: 'soon', number: 2 }), 'Token usage');
   });
 
-  test('falls back to explicit unit/number label for unknown credit windows', () => {
-    const label = getTokenLimitLabel({
-      type: 'CREDIT_LIMIT',
-      unit: 8,
-      number: 2
-    });
-
-    assert.strictEqual(label, 'Token usage(unit=8, number=2)');
-  });
-
-  test('recognizes 5-hour credit window from raw fields', () => {
-    const isFiveHour = isFiveHourTokenLimit({
-      rawType: 'CREDIT_LIMIT',
-      unit: 3,
-      number: 5
-    });
-
-    assert.strictEqual(isFiveHour, true);
-  });
-
-  test('does not classify weekly credit window as 5-hour', () => {
-    const isFiveHour = isFiveHourTokenLimit({
-      rawType: 'CREDIT_LIMIT',
-      unit: 6,
-      number: 1
-    });
-
-    assert.strictEqual(isFiveHour, false);
-  });
-});
-
-describe('5-hour token limit selection', () => {
-  test('recognizes 5-hour token window from raw fields', () => {
-    const isFiveHour = isFiveHourTokenLimit({
-      rawType: 'TOKENS_LIMIT',
-      unit: 3,
-      number: 5
-    });
-
-    assert.strictEqual(isFiveHour, true);
-  });
-
-  test('does not classify weekly token window as 5-hour', () => {
-    const isFiveHour = isFiveHourTokenLimit({
-      rawType: 'TOKENS_LIMIT',
-      unit: 6,
-      number: 1
-    });
-
-    assert.strictEqual(isFiveHour, false);
-  });
-
-  test('keeps backward compatibility for legacy processed data label', () => {
-    const isFiveHour = isFiveHourTokenLimit({
-      type: FIVE_HOUR_TOKEN_LIMIT_LABEL
-    });
-
-    assert.strictEqual(isFiveHour, true);
+  test('passes other limit types through', () => {
+    assert.strictEqual(getTokenLimitLabel({ type: 'TIME_LIMIT', unit: 5, number: 1 }), 'TIME_LIMIT');
+    assert.strictEqual(getTokenLimitLabel({}), 'Unknown');
   });
 });

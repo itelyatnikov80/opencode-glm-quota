@@ -18,11 +18,6 @@ const ENDPOINTS = {
     modelUsage: 'https://open.bigmodel.cn/api/monitor/usage/model-usage',
     toolUsage: 'https://open.bigmodel.cn/api/monitor/usage/tool-usage',
     quotaLimit: 'https://open.bigmodel.cn/api/monitor/usage/quota/limit'
-  },
-  ZHIPU_DEV: {
-    modelUsage: 'https://dev.bigmodel.cn/api/monitor/usage/model-usage',
-    toolUsage: 'https://dev.bigmodel.cn/api/monitor/usage/tool-usage',
-    quotaLimit: 'https://dev.bigmodel.cn/api/monitor/usage/quota/limit'
   }
 } as const;
 
