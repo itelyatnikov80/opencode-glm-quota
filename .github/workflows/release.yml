@@ -1,0 +1,137 @@
+# Tag vX.Y.Z -> CI -> the tag, package.json and CHANGELOG.md name the same version
+# -> npm pack + smoke test of the tarball -> npm publish (trusted publishing, provenance)
+# -> GitHub release with the notes of the CHANGELOG section.
+#
+# Publishing needs no npm token: the trusted publisher of the package on npmjs.com names
+# this repository and this file (release.yml). See "Releases" in README.md.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  check-version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      # A release is a section of CHANGELOG.md: the script fails when the version has none.
+      - name: The tag, package.json and CHANGELOG.md name the same version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PACKAGE="$(node -p "require('./package.json').version")"
+          echo "tag: $VERSION  package.json: $PACKAGE"
+          test "$VERSION" = "$PACKAGE"
+          node scripts/release-notes.mjs "$VERSION" > /dev/null
+
+  build:
+    name: Pack and smoke-test
+    needs: [ci, check-version]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Install development dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build
+
+      - name: Pack
+        run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+
+      # What OpenCode installs: the two entry points, and a server part that loads under Node.js.
+      # The terminal part needs the modules of the host, so it is only parsed here.
+      - name: Smoke test the tarball
+        run: |
+          rm -rf "$RUNNER_TEMP/pkg" && mkdir -p "$RUNNER_TEMP/pkg"
+          tar -xzf "$RUNNER_TEMP"/*.tgz -C "$RUNNER_TEMP/pkg"
+          test "$(node -p "require('$RUNNER_TEMP/pkg/package/package.json').version")" = "${GITHUB_REF_NAME#v}"
+          node -e "const p = require('$RUNNER_TEMP/pkg/package/package.json'); if (p.exports['.'] !== './dist/index.js' || p.exports['./tui'] !== './dist/tui.js') throw new Error('unexpected exports: ' + JSON.stringify(p.exports))"
+          node --check "$RUNNER_TEMP/pkg/package/dist/index.js"
+          node --check "$RUNNER_TEMP/pkg/package/dist/tui.js"
+          node -e "import('$RUNNER_TEMP/pkg/package/dist/index.js').then((m) => { if (typeof m.default !== 'object') process.exit(1) })"
+
+  publish-npm:
+    name: Publish to npm
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC token for npm trusted publishing; no npm token is stored
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      # Trusted publishing needs npm 11.5.1 or later: fail here, not later with ENEEDAUTH.
+      - name: Check the npm version
+        run: |
+          npm --version
+          node -e "const [a,b,c]=process.argv[1].split('.').map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)" "$(npm --version)"
+
+      - name: Install development dependencies
+        run: npm ci --ignore-scripts
+
+      # A re-run after a partly failed release must not die on "version already exists".
+      # prepublishOnly cleans and builds; the provenance statement comes with trusted publishing.
+      - name: Publish
+        run: |
+          NAME="$(node -p "require('./package.json').name")"
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$(npm view "$NAME@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "$NAME@$VERSION is already on npm, skipping."
+          else
+            npm publish --access public
+          fi
+
+  github-release:
+    name: GitHub release
+    needs: publish-npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Release notes from the CHANGELOG section
+        run: node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > release_notes.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file release_notes.md

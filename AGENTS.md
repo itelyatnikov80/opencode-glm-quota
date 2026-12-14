@@ -67,8 +67,8 @@ Put new parsing in `quota.ts` and new formatting in `report.ts`. I/O stays in `a
    that line with `// gitleaks:allow`. Never commit a real key.
 7. **Git author:** commit as the fork owner. Commit messages follow Conventional Commits.
 8. **Checks:** `CI` and `Secret Scan` must be green on every pull request. Run
-   `gitleaks dir . --config .gitleaks.toml` before pushing. The SonarCloud and npm publish jobs run only in the
-   upstream repository: the npm name `opencode-glm-quota` belongs to it, so this fork is installed from source.
+   `gitleaks dir . --config .gitleaks.toml` before pushing. The SonarCloud job runs only in the upstream
+   repository.
 9. **The branch `feat/v2-plugin-api`** is the head of upstream PR #52. Do not rewrite or delete it.
 10. **Documentation follows the code.** A change in behaviour or output updates `README.md`, `docs/fork.ru.md`
     and the `Unreleased` section of `CHANGELOG.md` in the same pull request.
@@ -124,6 +124,14 @@ Facts of the host, found in the real terminal UI on OpenCode 2.1.2 and confirmed
 `src/tui.ts` has no test file. When you touch it, or the output `report.ts` hands to it, look at the result in
 the real terminal UI: build, point `plugins` at a folder with `package.json` and `dist/`, run `/reload`, then
 check the bottom line of the home screen, the footer of a session and `/zai-limits`.
+
+## Releases
+
+The package is `@itelyatnikov80/opencode-glm-quota`; the name `opencode-glm-quota` belongs to upstream. A tag
+`vX.Y.Z` runs `.github/workflows/release.yml`, which publishes to npm through trusted publishing: there is no npm
+token, and nothing is published by hand. Before the tag, set `version` in `package.json` and turn the
+`Unreleased` section of `CHANGELOG.md` into `## [X.Y.Z] - YYYY-MM-DD`; the workflow fails when the tag, the
+version and the CHANGELOG disagree.
 
 ## Before you push
 
