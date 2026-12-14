@@ -71,9 +71,19 @@ zai-org/zai-coding-plugins  ── адаптация ──▶  guyinwonder168/
 - Node.js 20.19 или новее для сборки и тестов: этого требуют линтер и инструмент покрытия (CI проверяет 20, 22 и 24). Сам плагин выполняется внутри OpenCode.
 - Утилита `sqlite3` не нужна: внутри OpenCode плагин читает хранилище ключей v2 через встроенный в среду выполнения модуль `bun:sqlite`. Утилита остаётся запасным путём вне OpenCode (тесты, другие среды выполнения).
 
+### Из npm
+
+```
+opencode plugin add @itelyatnikov80/opencode-glm-quota
+```
+
+OpenCode сам установит пакет из npm и будет его обновлять. Версию можно закрепить: `@itelyatnikov80/opencode-glm-quota@3.0.0`. Затем перезапустите OpenCode или выполните `/reload`.
+
+**Имя без scope — это пакет upstream.** `opencode-glm-quota` (без `@itelyatnikov80/`) публикует upstream, и это V1-версия: в OpenCode V2 она не загружается.
+
 ### Сборка из репозитория
 
-Пакет `opencode-glm-quota` в npm публикует upstream, и это V1-версия. Этот fork публикуется как `@itelyatnikov80/opencode-glm-quota` (раздел 8); пока ни одного релиза в npm нет, поэтому его собирают из исходников:
+Чтобы запустить код этого репозитория или ещё не выпущенное изменение, соберите его сами:
 
 ```bash
 git clone https://github.com/itelyatnikov80/opencode-glm-quota.git
@@ -109,9 +119,9 @@ cp -R dist ~/.config/opencode/plugins/opencode-glm-quota/
 
 **Что не проверено.** Автоматическая загрузка из `~/.config/opencode/plugins/` для каталога нового вида (с `package.json`): на живой конфигурации не проверялась. Рассчитывайте на запись в `plugins`.
 
-### Удаление (установка из исходников)
+### Удаление
 
-Удалите запись из `plugins` в `~/.config/opencode/opencode.json(c)` и каталог плагина. Если более ранняя версия оставила их — также `~/.config/opencode/command/glm_quota.md`, `~/.config/opencode/skills/glm-quota/` и `~/.config/opencode/agents/glm-quota-exec.md`.
+Из npm: `opencode plugin remove @itelyatnikov80/opencode-glm-quota`. Из исходников: удалите запись из `plugins` в `~/.config/opencode/opencode.json(c)` и каталог плагина. Если более ранняя версия оставила их — также `~/.config/opencode/command/glm_quota.md`, `~/.config/opencode/skills/glm-quota/` и `~/.config/opencode/agents/glm-quota-exec.md`.
 
 ## 4. Как читать отчёт
 
@@ -360,13 +370,13 @@ gitleaks git . --config .gitleaks.toml     # вся история коммит�
 
 Guard реализован условием `if: github.repository == 'guyinwonder168/opencode-glm-quota'` на уровне job. Если изменения попадут в upstream, там эти job продолжат выполняться.
 
-**Релизы.** Пакет называется `@itelyatnikov80/opencode-glm-quota`: имя `opencode-glm-quota` принадлежит upstream. В npm пока ничего нет (проверено 14.12.2026); первый релиз — это тег.
+**Релизы.** Пакет называется `@itelyatnikov80/opencode-glm-quota`: имя `opencode-glm-quota` принадлежит upstream.
 
 1. **Один раз, на npmjs.com:** в настройках пакета добавить доверенного издателя (trusted publisher) для GitHub Actions — пользователь или организация `itelyatnikov80`, репозиторий `opencode-glm-quota`, файл workflow `release.yml`, с разрешением прямого `npm publish`. Токен в репозитории не хранится. Форма описана в [документации npm](https://docs.npmjs.com/trusted-publishers/); новый доверенный издатель должен успешно опубликовать пакет в течение двух суток.
 2. **Выпустить релиз:** задать `version` в `package.json`, превратить раздел `Unreleased` в `CHANGELOG.md` в `## [X.Y.Z] - YYYY-MM-DD`, закоммитить, поставить тег `vX.Y.Z` и отправить его.
 3. Workflow `Release` прогоняет CI, сверяет, что тег, `package.json` и CHANGELOG называют одну версию, делает smoke-test tarball, публикует его с отчётом о происхождении (provenance) и создаёт GitHub-релиз из раздела CHANGELOG.
 
-С первого релиза: `opencode plugin add @itelyatnikov80/opencode-glm-quota`.
+
 
 ## 9. Синхронизация с upstream
 
@@ -405,7 +415,7 @@ npm run check:sdk                  # типы src/ против настоящи
 
 | Ограничение | Причина | Что делать |
 |---|---|---|
-| В npm пока нет ни одного релиза | Нужна разовая настройка доверенной публикации на npmjs.com и тег (раздел 8) | Собирать из исходников; после релиза — `opencode plugin add @itelyatnikov80/opencode-glm-quota` |
+| Обновление пакета из npm | Обновляет сам OpenCode, при запуске и раз в сутки | Закрепить версию: `@itelyatnikov80/opencode-glm-quota@3.0.0` |
 | Автозагрузка из `~/.config/opencode/plugins/` для каталога с `package.json` не проверена | Вживую проверялась только запись пути в `plugins` | Указывать путь в `plugins` (раздел 3) |
 | `/zai-limits` есть в списке slash-команд, но не в палитре команд | У команды не задан вход в палитру; проверено 14.12.2026 на OpenCode 2.5.1 (встроенные `Reload`, `Plugins` в палитре есть) | Набирать `/zai-limits` |
 | Терминальная часть зависит от API плагинов OpenCode, который меняется от версии к версии | Вживую проверено на OpenCode 2.1.2 и 2.5.1, о других версиях ничего не известно | После обновления OpenCode проверить счётчик и диалог |

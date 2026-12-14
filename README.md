@@ -45,9 +45,19 @@ OpenCode plugin for the Z.ai GLM Coding Plan: a credit meter in the terminal foo
 - Node.js 20.19 or newer to build and test. The lint and coverage tools (`eslint` 10, `c8` 12) need it; CI tests Node 20, 22 and 24. The plugin itself runs inside OpenCode.
 - No `sqlite3` command-line tool: inside OpenCode the plugin reads the v2 credential store through the runtime's built-in `bun:sqlite`. The `sqlite3` CLI is only the fallback outside OpenCode (tests, other runtimes).
 
-### Option 1: build from this repository
+### Option 1: npm
 
-The npm package `opencode-glm-quota` is published by the upstream project and still uses the V1 plugin API. This fork is published as `@itelyatnikov80/opencode-glm-quota` (see [Releases](#releases)); no release is on npm yet, so install it from source:
+```
+opencode plugin add @itelyatnikov80/opencode-glm-quota
+```
+
+OpenCode installs the package from npm and updates it on its own. Pin a version with `@itelyatnikov80/opencode-glm-quota@3.0.0`. Then restart OpenCode or run `/reload`.
+
+**The name without the scope is the upstream package.** `opencode-glm-quota` (without `@itelyatnikov80/`) is published by the upstream project and still uses the V1 plugin API; it does not load in OpenCode V2.
+
+### Option 2: build from this repository
+
+To run the code of this repository, or a change that is not released yet, build it yourself:
 
 ```bash
 git clone https://github.com/itelyatnikov80/opencode-glm-quota.git
@@ -76,18 +86,9 @@ There is no installer: nothing is copied into your configuration and nothing run
 
 Observed with OpenCode 2.1.2 and 2.5.1.
 
-### Option 2: npm (upstream package, V1 only)
+### Uninstall
 
-```bash
-npm install opencode-glm-quota
-npx opencode-glm-quota install
-```
-
-This installs the upstream 1.x plugin. It does not load in OpenCode V2.
-
-### Uninstall (source install)
-
-Remove the `plugins` entry from `~/.config/opencode/opencode.json(c)` and delete the plugin folder. If an earlier version left them, also delete `~/.config/opencode/command/glm_quota.md`, `~/.config/opencode/skills/glm-quota/` and `~/.config/opencode/agents/glm-quota-exec.md`.
+From npm: `opencode plugin remove @itelyatnikov80/opencode-glm-quota`. From source: remove the `plugins` entry from `~/.config/opencode/opencode.json(c)` and delete the plugin folder. If an earlier version left them, also delete `~/.config/opencode/command/glm_quota.md`, `~/.config/opencode/skills/glm-quota/` and `~/.config/opencode/agents/glm-quota-exec.md`.
 
 ## Quick Start
 
@@ -308,13 +309,11 @@ The plugin has no runtime dependency.
 
 ### Releases
 
-The fork is published to npm as `@itelyatnikov80/opencode-glm-quota`: the name `opencode-glm-quota` belongs to the upstream project. Nothing is on npm yet (checked on 2026-12-14); the first release is a tag away.
+The fork is published to npm as `@itelyatnikov80/opencode-glm-quota`: the name `opencode-glm-quota` belongs to the upstream project.
 
 1. **Once, on npmjs.com**: in the settings of the package, add a trusted publisher for GitHub Actions with the organization or user `itelyatnikov80`, the repository `opencode-glm-quota`, the workflow file `release.yml`, and *npm publish* allowed. No token is stored in the repository. The form is described in [npm's documentation](https://docs.npmjs.com/trusted-publishers/); a new trusted publisher has to publish successfully within two days.
 2. **Cut a release**: set `version` in `package.json`, turn the `Unreleased` section of `CHANGELOG.md` into `## [X.Y.Z] - YYYY-MM-DD`, commit, tag `vX.Y.Z` and push the tag.
 3. The `Release` workflow runs CI, checks that the tag, `package.json` and the CHANGELOG name the same version, smoke-tests the tarball, publishes it with a provenance statement and creates the GitHub release from the CHANGELOG section.
-
-From the first release on: `opencode plugin add @itelyatnikov80/opencode-glm-quota`.
 
 ### Secret scan locally
 
