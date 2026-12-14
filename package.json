@@ -1,5 +1,5 @@
 {
-  "name": "opencode-glm-quota",
+  "name": "@itelyatnikov80/opencode-glm-quota",
   "version": "2.1.0",
   "description": "OpenCode plugin for the Z.ai GLM Coding Plan: a credit meter in the terminal footers, a /zai-limits dialog and the glm_quota tool, for every API key stored in OpenCode",
   "type": "module",
@@ -48,7 +48,8 @@
     "glob": "^14.0.9"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
