@@ -50,7 +50,7 @@ jobs:
 
       - name: SonarCloud Scan
         if: matrix.node-version == '20.x' && github.actor != 'dependabot[bot]'
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         # Official action reads sonar-project.properties from repository root
