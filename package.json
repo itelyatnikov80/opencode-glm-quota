@@ -44,7 +44,7 @@
   },
   "homepage": "https://github.com/itelyatnikov80/opencode-glm-quota#readme",
   "overrides": {
-    "minimatch": "^11.0.13",
+    "minimatch": "^11.0.31",
     "glob": "^14.0.9"
   },
   "publishConfig": {
